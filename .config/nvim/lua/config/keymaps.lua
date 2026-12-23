@@ -12,7 +12,6 @@ vim.keymap.set('n', '<leader>s', vim.cmd.so, { desc = 'Pre Source File' })
 
 -- Keymaps from Fzf-Lua
 
-vim.keymap.set('n', '<leader>f', function() require('fzf-lua').builtin() end, { desc = 'Fzf Commands' })
 vim.keymap.set('n', '<leader>ff', function() require('fzf-lua').files() end, { desc = 'Fzf Files' })
 vim.keymap.set('n', '<leader>fg', function() require('fzf-lua').git_files() end, { desc = 'Fzf Git Files' })
 vim.keymap.set('n', '<leader>fb', function() require('fzf-lua').buffers() end, { desc = 'Fzf Buffers' })
@@ -34,27 +33,6 @@ vim.keymap.set('n', 'rw', function() vim.cmd('StripWhitespace') end, { desc = 'R
 
 vim.keymap.set('n', 'df', function() vim.cmd('DiffviewOpen') end, { desc = 'Remove Whitespaces' })
 vim.keymap.set('n', 'dc', function() vim.cmd('DiffviewClose') end, { desc = 'Remove Whitespaces' })
-
--- Keymaps from Neocodeium helper
-
-local neocodeium = require('neocodeium')
-vim.keymap.set('i', '<Tab>', function()
-	if neocodeium.visible() then
-		neocodeium.accept()
-		return ''
-	else
-		return '<Tab>'
-	end
-end, { expr = true })
-vim.keymap.set('i', '<C-Right>', function()
-	return neocodeium.visible() and neocodeium.accept_word() or '<C-Right>'
-end, { expr = true })
-vim.keymap.set('i', '<C-n>', function()
-	return neocodeium.visible() and neocodeium.cycle(1) or '<C-n>'
-end, { expr = false })
-vim.keymap.set('i', '<C-p>', function()
-	return neocodeium.visible() and neocodeium.cycle(-1) or '<C-p>'
-end, { expr = false })
 
 -- Keymaps from Runner
 

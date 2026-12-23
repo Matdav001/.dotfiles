@@ -1,59 +1,43 @@
 return {
-	'saghen/blink.cmp',
+	"saghen/blink.cmp",
 	dependencies = {
-		'rafamadriz/friendly-snippets',
+		"L3MON4D3/LuaSnip",
 		"xzbdmw/colorful-menu.nvim",
 	},
-	version = '1.*',
+	version = "1.*",
 	opts = {
-		keymap = { preset = 'default' },
+		keymap = { preset = "enter" },
+		snippets = { preset = "luasnip" },
 		appearance = {
-			nerd_font_variant = 'mono'
+			nerd_font_variant = "mono",
 		},
 		completion = {
 			keyword = {
-				range = "full"
+				range = "full",
 			},
 			menu = {
 				auto_show = function(ctx)
-					return ctx.mode ~= 'default'
+					return ctx.mode ~= "default"
 				end,
 				draw = {
-					-- We don't need label_description now because label and label_description are already
-					-- combined together in label by colorful-menu.nvim.
-					columns = { { "kind_icon" }, { "label", gap = 1 } },
+					columns = { { "kind_icon", "label", "label_description", gap = 1 }, { "kind" } },
 					components = {
 						label = {
-							text = function(ctx)
-								return require("colorful-menu").blink_components_text(ctx)
-							end,
-							highlight = function(ctx)
-								return require("colorful-menu").blink_components_highlight(ctx)
-							end,
+							width = { max = 60 },
 						},
 					},
 				},
 			},
 			documentation = {
-				auto_show = true
-			}
+				auto_show = true,
+			},
 		},
 
 		sources = {
-			default = { 'lsp', 'path', 'snippets', 'buffer' },
-			per_filetype = {
-				org = { 'orgmode' }
-			},
-			providers = {
-				orgmode = {
-					name = 'Orgmode',
-					module = 'orgmode.org.autocompletion.blink',
-					fallbacks = { 'buffer' },
-				},
-			},
+			default = { "lsp", "path", "snippets", "buffer" },
 		},
 
-		fuzzy = { implementation = "prefer_rust_with_warning" }
+		fuzzy = { implementation = "prefer_rust_with_warning" },
 	},
-	opts_extend = { "sources.default" }
+	opts_extend = { "sources.default" },
 }
