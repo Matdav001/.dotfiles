@@ -1,0 +1,40 @@
+{
+  "themeMode": "dark",
+  "matugenPath": "",
+  "greeterWallpaper": "",
+  "fontFamilySans": "Adwaita Sans",
+  "fontFamilyMono": "JetBrainsMono Nerd Font",
+  "motionEnabled": true,
+  "motionScheme": "expressive",
+  "barHeight": 32,
+  "barMarginTop": 8,
+  "barMarginHorizontal": 8,
+  "pillHeight": 32,
+  "workspaceCount": 5,
+  "barModules": {
+    "left": [
+      "workspaces",
+      "activeWindow",
+      "media"
+    ],
+    "center": [
+      "clock"
+    ],
+    "right": [
+      "systemTray",
+      "status",
+      "menuButton"
+    ]
+  },
+  "clockShowSeconds": false,
+  "clockUse24Hour": true,
+  "showUnreadBadge": true,
+  "showBatteryPercent": true,
+  "osdTimeoutMs": 1800,
+  "osdPosition": "bottom",
+  "osdMargin": 24,
+  "dndEnabled": false,
+  "maxNotificationPopups": 8,
+  "notificationTimeoutMs": 5000,
+  "criticalBypassDnd": true
+}
