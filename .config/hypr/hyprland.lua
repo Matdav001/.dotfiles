@@ -1,0 +1,6 @@
+require("lua/env")
+require("lua/inputs")
+require("lua/permissions")
+require("lua/programs")
+require("lua/theme")
+require("lua/windows")
