@@ -1,21 +1,51 @@
-#!/bin/sh
+#!/usr/bin/env bash
 
-if [ -z "$(command -v vifm)" ]; then
-	printf "vifm isn't installed on your system!\n"
-	exit 1
-elif [ -z "$(command -v ueberzug)" ]; then
-	exec vifm "$@"
-else
-	cleanup() {
-		exec 3>&-
-	    rm "$FIFO_UEBERZUG"
-	}
-	[ ! -d "$HOME/.cache/vifm" ] && mkdir -p "$HOME/.cache/vifm"
-	export FIFO_UEBERZUG="$HOME/.cache/vifm/ueberzug-${$}"
-	mkfifo "$FIFO_UEBERZUG"
-	ueberzug layer -s <"$FIFO_UEBERZUG" -p json &
-	exec 3>"$FIFO_UEBERZUG"
-	trap cleanup EXIT
-	vifm "$@" 3>&-
-	vifmimg clear
+ACTION="$1"
+X="$2"
+Y="$3"
+WIDTH="$4"
+HEIGHT="$5"
+FILE="$6"
+
+if [ "$ACTION" = "clear" ]; then
+    kitten icat --clear --silent >/dev/tty < /dev/null 2>/dev/null
+    exit 0
+fi
+
+[ -z "$FILE" ] || [ ! -f "$FILE" ] && exit 0
+
+CACHE_DIR="/tmp/vifm_preview_${USER}"
+mkdir -p "$CACHE_DIR"
+
+# Generate unique hash for the file to prevent read/write locks
+HASH=$(printf "%s" "$FILE" | md5sum | awk '{print $1}')
+TMP_IMG="${CACHE_DIR}/${HASH}.jpg"
+
+case "$ACTION" in
+    video)
+        [ ! -f "$TMP_IMG" ] && ffmpegthumbnailer -i "$FILE" -o "$TMP_IMG" -s 0 -q 5 >/dev/null 2>&1
+        ;;
+    pdf)
+        [ ! -f "$TMP_IMG" ] && pdftoppm -jpeg -f 1 -singlefile "$FILE" "${TMP_IMG%.jpg}" >/dev/null 2>&1
+        ;;
+    epub)
+        [ ! -f "$TMP_IMG" ] && epub-thumbnailer "$FILE" "$TMP_IMG" 1024 >/dev/null 2>&1
+        ;;
+    djvu)
+        [ ! -f "$TMP_IMG" ] && ddjvu -format=tiff -page=1 "$FILE" "$TMP_IMG" >/dev/null 2>&1
+        ;;
+    audio)
+        [ ! -f "$TMP_IMG" ] && ffmpeg -hide_banner -loglevel quiet -i "$FILE" "$TMP_IMG" -y >/dev/null 2>&1
+        ;;
+    font)
+        [ ! -f "$TMP_IMG" ] && fontpreview -i "$FILE" -o "$TMP_IMG" >/dev/null 2>&1
+        ;;
+    image)
+        TMP_IMG="$FILE"
+        ;;
+esac
+
+if [ -f "$TMP_IMG" ]; then
+    # Feed image directly via stdin to prevent the "2 images" TTY conflict
+    kitten icat --silent --transfer-mode=stream --place="${WIDTH}x${HEIGHT}@${X}x${Y}" >/dev/tty < "$TMP_IMG"
 fi

@@ -169,40 +169,49 @@ command! reload :write | restart full
 " You can also add %CLEAR if you want to clear screen before running FUSE
 " program.  There is also %FOREGROUND, which is useful for entering passwords.
 
-fileviewer *.pdf
-	\ vifmimg pdf %px %py %pw %ph %c
-	\ %pc
-	\ vifmimg clear
+filetype *.AppImage,*.appimage chmod +x %f && ./%f &
 
-fileviewer *.djvu
-	\ vifmimg djvu %px %py %pw %ph %c
-	\ %pc
-	\ vifmimg clear
-
-fileviewer *.epub
-	\ vifmimg epub %px %py %pw %ph %c
-	\ %pc
-	\ vifmimg clear
-
-fileviewer <video/*>
-	\ vifmimg video %px %py %pw %ph %c
-	\ %pc
-	\ vifmimg clear
-
+" --- Images ---
 fileviewer <image/*>
-	\ vifmimg draw %px %py %pw %ph %c
-	\ %pc
-	\ vifmimg clear
+    \ ~/.config/vifm/scripts/vifmrun image %px %py %pw %ph "%c" %N
+    \ %pc
+    \ ~/.config/vifm/scripts/vifmrun clear %N
 
+" --- Videos ---
+fileviewer <video/*>
+    \ ~/.config/vifm/scripts/vifmrun video %px %py %pw %ph "%c" %N
+    \ %pc
+    \ ~/.config/vifm/scripts/vifmrun clear %N
+
+" --- PDFs ---
+fileviewer *.pdf
+    \ ~/.config/vifm/scripts/vifmrun pdf %px %py %pw %ph "%c" %N
+    \ %pc
+    \ ~/.config/vifm/scripts/vifmrun clear %N
+
+" --- EPUBs ---
+fileviewer *.epub
+    \ ~/.config/vifm/scripts/vifmrun epub %px %py %pw %ph "%c" %N
+    \ %pc
+    \ ~/.config/vifm/scripts/vifmrun clear %N
+
+" --- DJVU ---
+fileviewer *.djvu
+    \ ~/.config/vifm/scripts/vifmrun djvu %px %py %pw %ph "%c" %N
+    \ %pc
+    \ ~/.config/vifm/scripts/vifmrun clear %N
+
+" --- Audio Cover Art ---
 fileviewer <audio/*>
-	\ vifmimg audio %px %py %pw %ph %c
-	\ %pc
-	\ vifmimg clear
+    \ ~/.config/vifm/scripts/vifmrun audio %px %py %pw %ph "%c" %N
+    \ %pc
+    \ ~/.config/vifm/scripts/vifmrun clear %N
 
-fileviewer <font/*>
-	\ vifmimg font %px %py %pw %ph %c
-	\ %pc
-	\ vifmimg clear
+" --- Fonts ---
+fileviewer *.ttf,*.otf,*.woff,*.woff2
+    \ ~/.config/vifm/scripts/vifmrun font %px %py %pw %ph "%c" %N
+    \ %pc
+    \ ~/.config/vifm/scripts/vifmrun clear %N
 
 " Exe
 filextype {*.exe},<application/exe> wine %f
