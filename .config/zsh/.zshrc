@@ -24,6 +24,9 @@ export PATH="$HOME/.config/composer/vendor/bin:$PATH"
 # Source zsh alias
 [ -f "${ZDOTDIR}/zshalias" ] && source "${ZDOTDIR}/zshalias"
 
+# Source zsh env vars
+[ -f "${ZDOTDIR}/zsh.env" ] && source "${ZDOTDIR}/zsh.env"
+
 # Source zsh-autosuggestions plugin.
 source "${ZDOTDIR}/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
 
@@ -54,3 +57,5 @@ source $ZDOTDIR/plugins/powerlevel10k/powerlevel10k.zsh-theme
 
 # Created by `pipx` on 2025-02-18 17:34:53
 export PATH="$PATH:$HOME/.local/bin"
+
+. "$HOME/.config/laravel-cli/env.sh"
