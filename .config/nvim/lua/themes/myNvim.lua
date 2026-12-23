@@ -36,6 +36,38 @@ function M.setup()
 
 	local c = M.colors
 
+	local kind_highlights = {
+		Text = "Comment",
+		Method = "Function",
+		Function = "Function",
+		Constructor = "Special",
+		Field = "@field",
+		Variable = "@variable",
+		Property = "@property",
+		Class = "Type",
+		Interface = "Type",
+		Struct = "Type",
+		Module = "@module",
+		Unit = "Number",
+		Value = "Number",
+		Enum = "Type",
+		EnumMember = "Constant",
+		Keyword = "Keyword",
+		Constant = "Constant",
+		Snippet = "Special",
+		Color = "Special",
+		File = "Directory",
+		Reference = "Identifier",
+		Folder = "Directory",
+		Event = "Special",
+		Operator = "Operator",
+		TypeParameter = "Type",
+	}
+
+	for kind, target in pairs(kind_highlights) do
+		vim.api.nvim_set_hl(0, "BlinkCmpKind" .. kind, { link = target, default = true })
+	end
+
 	-- 🧱 UI
 	vim.api.nvim_set_hl(0, "Normal", { fg = c.fg, bg = c.bg })
 	vim.api.nvim_set_hl(0, "NormalFloat", { fg = c.fg, bg = c.bg_dark })

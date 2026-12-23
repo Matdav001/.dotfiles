@@ -19,8 +19,11 @@ return {
 	opts = {
 		-- Define your formatters
 		formatters_by_ft = {
+			qml = { "qmlformat" },
 			lua = { "stylua" },
+			rust = { "rustfmt" },
 			python = { "isort", "black" },
+			vhdl = { "vsg" },
 			javascript = { "prettierd", "prettier", stop_after_first = true },
 		},
 		-- Set default options
@@ -28,9 +31,14 @@ return {
 			lsp_format = "fallback",
 		},
 		-- Set up format-on-save
-		format_on_save = { timeout_ms = 500 },
+		format_on_save = { timeout_ms = 250 },
 		-- Customize formatters
 		formatters = {
+			qmlformat = {
+				-- Use the correct --column-width flag
+				command = "/usr/lib/qt6/bin/qmlformat",
+				append_args = { "-i", "-n", "--objects-spacing", "--functions-spacing", "-W", "80" },
+			},
 			shfmt = {
 				append_args = { "-i", "2" },
 			},

@@ -20,6 +20,14 @@ local lspConfigNames = vim.iter(installedPacks):fold({}, function(acc, pack)
 end)
 vim.lsp.enable(lspConfigNames)
 
+local lspconfig = require("lspconfig")
+
+vim.lsp.config["qmlls"] = {
+	cmd = { "qmlls6" }, -- Uses your system Qt 6.11.2 language server
+	filetypes = { "qml", "qmljs" },
+}
+vim.lsp.enable("qmlls")
+
 -- Enable spell
 vim.opt.spell = true
-vim.opt.spelllang = { 'en_us' }
+vim.opt.spelllang = { "en_us" }
