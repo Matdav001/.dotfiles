@@ -3,6 +3,7 @@
 /.config/zsh/hist
 /.config/zsh/.zcompcache
 /.config/zsh/.zcompdump
+/.config/qsGreeter
 /.git
 /Pictures/Background/^(?!background$)
 /README.md
