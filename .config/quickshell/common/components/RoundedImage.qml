@@ -8,6 +8,7 @@ Item {
     property string source: ""
     property real radius: 0
     property int fillMode: Image.PreserveAspectCrop
+    property size sourceSize: Qt.size(0, 0)
     readonly property int status: img.status
 
     Image {
@@ -16,6 +17,9 @@ Item {
         source: root.source
         fillMode: root.fillMode
         asynchronous: true
+        sourceSize: (root.sourceSize.width > 0 && root.sourceSize.height > 0)
+            ? root.sourceSize
+            : Qt.size(256, 256)
         visible: false
     }
 

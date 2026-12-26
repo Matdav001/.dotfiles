@@ -52,7 +52,7 @@ RowLayout {
             Layout.alignment: Qt.AlignVCenter
             Layout.preferredWidth: item ? item.implicitWidth : 0
             Layout.preferredHeight: item ? item.implicitHeight : 0
-            visible: item !== null && (item.shouldShow === undefined || item.shouldShow)
+            visible: item !== null && (item.shouldShow === undefined || item.shouldShow || width > 0.5)
             source: root._moduleSources[moduleLoader.modelData] || ""
 
             Binding {
@@ -60,13 +60,6 @@ RowLayout {
                 property: "screen"
                 value: root.screen
                 when: moduleLoader.status === Loader.Ready && moduleLoader.modelData === "workspaces"
-            }
-
-            Binding {
-                target: moduleLoader.item
-                property: "parentWindow"
-                value: root.parentWindow
-                when: moduleLoader.status === Loader.Ready && moduleLoader.modelData === "systemTray"
             }
         }
     }

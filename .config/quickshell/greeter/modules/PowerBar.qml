@@ -16,6 +16,7 @@ ExpressiveSurface {
     outlineWidth: 1
 
     Behavior on implicitWidth {
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "fast" }
     }
 
@@ -24,50 +25,44 @@ ExpressiveSurface {
         anchors.centerIn: parent
         spacing: Theme.spacing.xs
 
-        // Light / Dark Mode Toggle
+        // Light / Dark Mode Toggle (in-memory only under greetd when configPath is empty)
         ExpressiveIconButton {
             Layout.alignment: Qt.AlignVCenter
             sizeSpec: "xs"
             icon: Theme.mode === "dark" ? "dark_mode" : "light_mode"
             active: Theme.mode === "light"
             variant: "tonal"
-            onClicked: ConfigService.setSetting("themeMode", Theme.mode === "dark" ? "light" : "dark")
+            onClicked: {
+                const next = Theme.mode === "dark" ? "light" : "dark";
+                if (GreeterService.isLiveGreetd || ConfigService.configPath === "")
+                    ConfigService.themeMode = next;
+                else
+                    ConfigService.setSetting("themeMode", next);
+            }
         }
 
-        // Suspend Button
-        ExpressiveButton {
-            Layout.alignment: Qt.AlignVCenter
-            sizeSpec: "xs"
-            icon: "bedtime"
-            text: PowerService.pendingAction === "suspend" ? "Confirm Suspend" : ""
-            active: PowerService.pendingAction === "suspend"
-            variant: PowerService.pendingAction === "suspend" ? "filled" : "text"
-            horizontalPadding: PowerService.pendingAction === "suspend" ? Theme.spacing.md : Theme.spacing.sm
-            onClicked: PowerService.requestAction("suspend")
-        }
+        Repeater {
+            model: [
+                { action: "suspend",  icon: "bedtime",            confirmText: "Confirm Suspend"   },
+                { action: "restart",  icon: "restart_alt",        confirmText: "Confirm Reboot",  cmd: "reboot" },
+                { action: "poweroff", icon: "power_settings_new", confirmText: "Confirm Power Off" }
+            ]
 
-        // Reboot Button
-        ExpressiveButton {
-            Layout.alignment: Qt.AlignVCenter
-            sizeSpec: "xs"
-            icon: "restart_alt"
-            text: PowerService.pendingAction === "reboot" ? "Confirm Reboot" : ""
-            active: PowerService.pendingAction === "reboot"
-            variant: PowerService.pendingAction === "reboot" ? "filled" : "text"
-            horizontalPadding: PowerService.pendingAction === "reboot" ? Theme.spacing.md : Theme.spacing.sm
-            onClicked: PowerService.requestAction("reboot")
-        }
+            delegate: ExpressiveButton {
+                id: pwrBtn
+                required property var modelData
+                readonly property string actionId: pwrBtn.modelData.cmd || pwrBtn.modelData.action
+                readonly property bool isPending: PowerService.pendingAction === pwrBtn.actionId
 
-        // Power Off Button
-        ExpressiveButton {
-            Layout.alignment: Qt.AlignVCenter
-            sizeSpec: "xs"
-            icon: "power_settings_new"
-            text: PowerService.pendingAction === "poweroff" ? "Confirm Power Off" : ""
-            active: PowerService.pendingAction === "poweroff"
-            variant: PowerService.pendingAction === "poweroff" ? "filled" : "text"
-            horizontalPadding: PowerService.pendingAction === "poweroff" ? Theme.spacing.md : Theme.spacing.sm
-            onClicked: PowerService.requestAction("poweroff")
+                Layout.alignment: Qt.AlignVCenter
+                sizeSpec: "xs"
+                icon: pwrBtn.modelData.icon
+                text: pwrBtn.isPending ? pwrBtn.modelData.confirmText : ""
+                active: pwrBtn.isPending
+                variant: pwrBtn.isPending ? "filled" : "text"
+                horizontalPadding: pwrBtn.isPending ? Theme.spacing.md : Theme.spacing.sm
+                onClicked: PowerService.requestAction(pwrBtn.actionId)
+            }
         }
     }
 }

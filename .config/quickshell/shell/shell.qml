@@ -22,14 +22,20 @@ ShellRoot {
 
         active: loader.desiredActive || loader._keepAlive
 
+        Component.onCompleted: {
+            if (loader.desiredActive)
+                loader._keepAlive = true;
+        }
+
         onDesiredActiveChanged: {
-            if (desiredActive) {
+            if (loader.desiredActive) {
                 loader._unloadTimer.stop();
-                _keepAlive = true;
-            } else if (unloadDelayMs > 0) {
+                loader._keepAlive = true;
+            } else if (loader.unloadDelayMs > 0) {
+                loader._keepAlive = true;
                 loader._unloadTimer.restart();
             } else {
-                _keepAlive = false;
+                loader._keepAlive = false;
             }
         }
 
@@ -66,8 +72,9 @@ ShellRoot {
     }
 
     // Lazy-loaded Stacked Toast Notification Popups
-    LazyLoader {
-        active: NotificationService.popupModel.count > 0 && !ShellState.controlCenterOpen
+    DeferredLazyLoader {
+        desiredActive: NotificationService.popupModel.count > 0 && !ShellState.controlCenterOpen
+        unloadDelayMs: Theme.motion.enabled ? 240 : 0
         component: NotificationPopup {}
     }
 
@@ -81,55 +88,55 @@ ShellRoot {
     IpcHandler {
         target: "shell"
 
-        function toggleControlCenter() {
+        function toggleControlCenter(): void {
             ShellState.toggleControlCenter();
         }
 
-        function toggleLauncher() {
+        function toggleLauncher(): void {
             ShellState.toggleLauncher();
         }
 
-        function toggleClipboard() {
+        function toggleClipboard(): void {
             ShellState.toggleBarMenu("clipboard", -1, null);
         }
 
-        function toggleTools() {
+        function toggleTools(): void {
             ShellState.toggleBarMenu("tools", -1, null);
         }
 
-        function toggleWindowSwitcher() {
+        function toggleWindowSwitcher(): void {
             ShellState.toggleBarMenu("windows", -1, null);
         }
 
-        function toggleSettings() {
+        function toggleSettings(): void {
             ShellState.toggleSettings();
         }
 
-        function volumeUp() {
+        function volumeUp(): void {
             AudioService.adjustVolume(0.05, true);
         }
 
-        function volumeDown() {
+        function volumeDown(): void {
             AudioService.adjustVolume(-0.05, true);
         }
 
-        function volumeMute() {
+        function volumeMute(): void {
             AudioService.toggleMute(true);
         }
 
-        function brightnessUp() {
+        function brightnessUp(): void {
             BrightnessService.adjustBrightness(0.05, true);
         }
 
-        function brightnessDown() {
+        function brightnessDown(): void {
             BrightnessService.adjustBrightness(-0.05, true);
         }
 
-        function toggleDnd() {
+        function toggleDnd(): void {
             NotificationService.toggleDnd();
         }
 
-        function toggleThemeMode() {
+        function toggleThemeMode(): void {
             ConfigService.setSetting("themeMode", Theme.mode === "dark" ? "light" : "dark");
         }
     }

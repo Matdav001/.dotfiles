@@ -8,7 +8,7 @@ ExpressiveSurface {
     id: root
 
     active: ShellState.launcherOpen
-        && (!ShellState.activeLauncherScreen || !QsWindow.window || ShellState.activeLauncherScreen === QsWindow.window.screen)
+        && QsWindow.window !== null && ShellState.activeLauncherScreen === QsWindow.window.screen
 
     interactive: true
     clip: true

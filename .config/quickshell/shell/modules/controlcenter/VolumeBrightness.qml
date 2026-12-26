@@ -16,7 +16,9 @@ ExpressiveSurface {
 
     ColumnLayout {
         id: slidersCol
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
         anchors.margins: Theme.spacing.lg
         spacing: Theme.spacing.md
 
@@ -31,6 +33,7 @@ ExpressiveSurface {
                 iconSize: 20
                 icon: AudioService.volumeIcon
                 active: !AudioService.muted
+                disabled: !AudioService.ready
                 variant: "tonal"
                 onClicked: AudioService.toggleMute(false)
             }
@@ -38,6 +41,7 @@ ExpressiveSurface {
             ExpressiveSlider {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
+                enabled: AudioService.ready
                 value: AudioService.muted ? 0.0 : AudioService.volume
                 activeTrackColor: AudioService.muted ? Theme.color.outline : Theme.color.primary
                 thumbColor: AudioService.muted ? Theme.color.outline : Theme.color.primary
@@ -45,8 +49,10 @@ ExpressiveSurface {
             }
 
             Text {
-                Layout.preferredWidth: 40
+                Layout.preferredWidth: 46
+                Layout.minimumWidth: 46
                 Layout.alignment: Qt.AlignVCenter
+                elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
                 text: AudioService.muted ? "Mute" : (AudioService.percentage + "%")
@@ -87,8 +93,10 @@ ExpressiveSurface {
             }
 
             Text {
-                Layout.preferredWidth: 40
+                Layout.preferredWidth: 46
+                Layout.minimumWidth: 46
                 Layout.alignment: Qt.AlignVCenter
+                elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
                 text: BrightnessService.percentage + "%"

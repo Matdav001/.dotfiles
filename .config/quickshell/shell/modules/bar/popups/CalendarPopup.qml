@@ -8,7 +8,7 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 320
     readonly property string anchorSection: ConfigService.moduleSection("clock") || "center"
     readonly property real anchorX: ShellState.clockPillCenterX
@@ -20,18 +20,25 @@ Item {
         precision: root.isOpen ? SystemClock.Seconds : SystemClock.Minutes
     }
 
-    property int displayYear: calClock.date.getFullYear()
-    property int displayMonth: calClock.date.getMonth() // 0..11
-    property int selectedYear: calClock.date.getFullYear()
-    property int selectedMonth: calClock.date.getMonth()
-    property int selectedDay: calClock.date.getDate()
+    property int displayYear: 0
+    property int displayMonth: 0 // 0..11
+    property int selectedYear: 0
+    property int selectedMonth: 0
+    property int selectedDay: 1
 
     readonly property int todayYear: calClock.date.getFullYear()
     readonly property int todayMonth: calClock.date.getMonth()
     readonly property int todayDay: calClock.date.getDate()
 
+    Component.onCompleted: root.resetToday()
+
+    onIsOpenChanged: {
+        if (root.isOpen)
+            root.resetToday();
+    }
+
     readonly property int isoWeekNumber: {
-        const d = new Date(Date.UTC(root.todayYear, root.todayMonth, root.todayDay));
+        const d = new Date(Date.UTC(root.selectedYear, root.selectedMonth, root.selectedDay));
         const dayNum = d.getUTCDay() || 7;
         d.setUTCDate(d.getUTCDate() + 4 - dayNum);
         const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
@@ -39,8 +46,8 @@ Item {
     }
 
     readonly property string selectedRelativeText: {
-        const t0 = new Date(root.todayYear, root.todayMonth, root.todayDay).getTime();
-        const t1 = new Date(root.selectedYear, root.selectedMonth, root.selectedDay).getTime();
+        const t0 = Date.UTC(root.todayYear, root.todayMonth, root.todayDay);
+        const t1 = Date.UTC(root.selectedYear, root.selectedMonth, root.selectedDay);
         const diffDays = Math.round((t1 - t0) / 86400000);
         if (diffDays === 0)
             return "Today";
@@ -231,11 +238,12 @@ Item {
                 model: root.dayCells
 
                 delegate: Item {
+                    id: dayCell
                     required property var modelData
-                    readonly property bool isSelected: modelData.currentMonth
+                    readonly property bool isSelected: dayCell.modelData.currentMonth
                         && root.displayYear === root.selectedYear
                         && root.displayMonth === root.selectedMonth
-                        && modelData.day === root.selectedDay
+                        && dayCell.modelData.day === root.selectedDay
 
                     Layout.fillWidth: true
                     implicitHeight: 32
@@ -244,37 +252,37 @@ Item {
                         anchors.centerIn: parent
                         width: 30
                         height: 30
-                        radius: (modelData.isToday || isSelected) ? Theme.shape.full : Theme.shape.small
-                        color: modelData.isToday
+                        radius: (dayCell.modelData.isToday || dayCell.isSelected) ? Theme.shape.full : Theme.shape.small
+                        color: dayCell.modelData.isToday
                             ? Theme.color.primary
-                            : (isSelected ? Theme.color.secondaryContainer : "transparent")
+                            : (dayCell.isSelected ? Theme.color.secondaryContainer : "transparent")
 
                         MouseArea {
                             anchors.fill: parent
-                            enabled: modelData.currentMonth
-                            cursorShape: modelData.currentMonth ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            enabled: dayCell.modelData.currentMonth
+                            cursorShape: dayCell.modelData.currentMonth ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: {
                                 root.selectedYear = root.displayYear;
                                 root.selectedMonth = root.displayMonth;
-                                root.selectedDay = modelData.day;
+                                root.selectedDay = dayCell.modelData.day;
                             }
                         }
 
                         Text {
                             anchors.centerIn: parent
-                            text: modelData.day.toString()
+                            text: dayCell.modelData.day.toString()
                             color: {
-                                if (modelData.isToday)
+                                if (dayCell.modelData.isToday)
                                     return Theme.color.onPrimary;
-                                if (isSelected)
+                                if (dayCell.isSelected)
                                     return Theme.color.onSecondaryContainer;
-                                if (modelData.currentMonth)
+                                if (dayCell.modelData.currentMonth)
                                     return Theme.color.onSurface;
                                 return Theme.withAlpha(Theme.color.onSurfaceVariant, 0.45);
                             }
                             font.family: Theme.typography.labelMedium.family
                             font.pixelSize: Theme.typography.labelMedium.size
-                            font.weight: (modelData.isToday || isSelected) ? Font.Bold : Font.Medium
+                            font.weight: (dayCell.modelData.isToday || dayCell.isSelected) ? Font.Bold : Font.Medium
                             font.features: Theme.typography.tabularNums
                         }
                     }

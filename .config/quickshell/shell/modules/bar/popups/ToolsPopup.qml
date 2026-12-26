@@ -8,7 +8,7 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 310
     readonly property string anchorSection: ConfigService.moduleSection("status") || "right"
     readonly property real anchorX: ShellState.barMenuAnchorX
@@ -20,15 +20,22 @@ Item {
         Quickshell.execDetached(["sh", "-c", cmd]);
     }
 
-    function toggleKeepAwake() {
-        const next = !ShellState.keepAwakeEnabled;
-        ShellState.keepAwakeEnabled = next;
-        Quickshell.execDetached([
-            "sh", "-c",
-            next
-                ? "pkill -f '^systemd-inhibit .*quickshell-awake'; systemd-inhibit --what=idle:sleep --who=quickshell-awake --why='User requested Keep Awake' sleep infinity >/dev/null 2>&1 &"
-                : "pkill -f '^systemd-inhibit .*quickshell-awake'"
-        ]);
+    function _runScreenshot(mode) {
+        const dirInit = "dir=\"${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots\"; mkdir -p \"$dir\"; f=\"$dir/screenshot-$(date +%Y%m%d-%H%M%S).png\"";
+        switch (mode) {
+        case "region":
+            root.runTool("pkill -x slurp 2>/dev/null || true; sleep 0.35; " + dirInit + "; g=$(slurp) && grim -g \"$g\" \"$f\" && wl-copy --type image/png < \"$f\"");
+            break;
+        case "annotate":
+            root.runTool("pkill -x slurp 2>/dev/null || true; sleep 0.35; g=$(slurp) && grim -g \"$g\" - | swappy -f -");
+            break;
+        case "full":
+            root.runTool("sleep 0.35; " + dirInit + "; grim \"$f\" && wl-copy --type image/png < \"$f\"");
+            break;
+        case "delay":
+            root.runTool("sleep 3; " + dirInit + "; grim \"$f\" && wl-copy --type image/png < \"$f\"");
+            break;
+        }
     }
 
     ColumnLayout {
@@ -80,33 +87,14 @@ Item {
 
             Repeater {
                 model: [
-                    {
-                        label: "Region",
-                        sub: "Copy & save",
-                        icon: "crop",
-                        cmd: "sleep 0.25; dir=\"$HOME/Pictures/Screenshots\"; mkdir -p \"$dir\"; f=\"$dir/screenshot-$(date +%Y%m%d-%H%M%S).png\"; g=$(slurp) && grim -g \"$g\" \"$f\" && wl-copy < \"$f\""
-                    },
-                    {
-                        label: "Annotate",
-                        sub: "Open in Swappy",
-                        icon: "edit",
-                        cmd: "sleep 0.25; g=$(slurp) && grim -g \"$g\" - | swappy -f -"
-                    },
-                    {
-                        label: "Full Screen",
-                        sub: "Copy & save",
-                        icon: "screenshot",
-                        cmd: "sleep 0.25; dir=\"$HOME/Pictures/Screenshots\"; mkdir -p \"$dir\"; f=\"$dir/screenshot-$(date +%Y%m%d-%H%M%S).png\"; grim \"$f\" && wl-copy < \"$f\""
-                    },
-                    {
-                        label: "3s Delay",
-                        sub: "Timed capture",
-                        icon: "timer",
-                        cmd: "sleep 3; dir=\"$HOME/Pictures/Screenshots\"; mkdir -p \"$dir\"; f=\"$dir/screenshot-$(date +%Y%m%d-%H%M%S).png\"; grim \"$f\" && wl-copy < \"$f\""
-                    }
+                    { mode: "region",   label: "Region",      sub: "Copy & save",    icon: "crop"       },
+                    { mode: "annotate", label: "Annotate",    sub: "Open in Swappy", icon: "edit"       },
+                    { mode: "full",     label: "Full Screen", sub: "Copy & save",    icon: "screenshot" },
+                    { mode: "delay",    label: "3s Delay",    sub: "Timed capture",  icon: "timer"      }
                 ]
 
                 delegate: ExpressiveSurface {
+                    id: toolTile
                     required property var modelData
                     Layout.fillWidth: true
                     implicitHeight: 62
@@ -114,7 +102,7 @@ Item {
                     baseRadius: Theme.shape.large
                     pressedRadius: Theme.shape.small
                     surfaceColor: Theme.color.surfaceContainerLow
-                    onClicked: root.runTool(modelData.cmd)
+                    onClicked: root._runScreenshot(toolTile.modelData.mode)
 
                     RowLayout {
                         anchors.fill: parent
@@ -130,7 +118,7 @@ Item {
 
                             MaterialSymbol {
                                 anchors.centerIn: parent
-                                icon: modelData.icon
+                                icon: toolTile.modelData.icon
                                 iconSize: 17
                                 color: Theme.color.onPrimaryContainer
                             }
@@ -143,7 +131,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
-                                text: modelData.label
+                                text: toolTile.modelData.label
                                 color: Theme.color.onSurface
                                 font.family: Theme.typography.labelLarge.family
                                 font.pixelSize: Theme.typography.labelLarge.size
@@ -153,7 +141,7 @@ Item {
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
-                                text: modelData.sub
+                                text: toolTile.modelData.sub
                                 color: Theme.color.onSurfaceVariant
                                 font.family: Theme.typography.labelSmall.family
                                 font.pixelSize: Theme.typography.labelSmall.size
@@ -172,7 +160,7 @@ Item {
             baseRadius: Theme.shape.large
             pressedRadius: Theme.shape.small
             surfaceColor: Theme.color.surfaceContainerLow
-            onClicked: root.runTool("sleep 0.25; hyprpicker -a")
+            onClicked: root.runTool("sleep 0.35; hyprpicker -a")
 
             RowLayout {
                 anchors.fill: parent
@@ -209,12 +197,12 @@ Item {
             Layout.fillWidth: true
             implicitHeight: 44
             interactive: true
-            active: ShellState.keepAwakeEnabled
+            active: SystemActionsService.keepAwakeEnabled
             baseRadius: Theme.shape.large
             activeRadius: Theme.shape.medium
-            surfaceColor: ShellState.keepAwakeEnabled ? Theme.color.tertiaryContainer : Theme.color.surfaceContainerLow
-            stateColor: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
-            onClicked: root.toggleKeepAwake()
+            surfaceColor: SystemActionsService.keepAwakeEnabled ? Theme.color.tertiaryContainer : Theme.color.surfaceContainerLow
+            stateColor: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
+            onClicked: SystemActionsService.toggleKeepAwake()
 
             RowLayout {
                 anchors.fill: parent
@@ -225,22 +213,22 @@ Item {
                 MaterialSymbol {
                     icon: "coffee"
                     iconSize: 18
-                    fill: ShellState.keepAwakeEnabled ? 1.0 : 0.0
-                    color: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
+                    fill: SystemActionsService.keepAwakeEnabled ? 1.0 : 0.0
+                    color: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
                 }
 
                 Text {
                     Layout.fillWidth: true
                     text: "Keep Awake"
-                    color: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
+                    color: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
                     font.family: Theme.typography.labelLarge.family
                     font.pixelSize: Theme.typography.labelLarge.size
-                    font.weight: ShellState.keepAwakeEnabled ? Font.Bold : Font.Medium
+                    font.weight: SystemActionsService.keepAwakeEnabled ? Font.Bold : Font.Medium
                 }
 
                 Text {
-                    text: ShellState.keepAwakeEnabled ? "Active" : "Off"
-                    color: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
+                    text: SystemActionsService.keepAwakeEnabled ? "Active" : "Off"
+                    color: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
                     font.family: Theme.typography.labelSmall.family
                     font.pixelSize: Theme.typography.labelSmall.size
                 }

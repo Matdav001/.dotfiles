@@ -54,6 +54,8 @@ Item {
     onWavePhaseChanged: _repaint()
     onWaveEnergyChanged: _repaint()
     onWaveColorChanged: _repaint()
+    onWaveCyclesChanged: _repaint()
+    onAmplitudeScaleChanged: _repaint()
     onWidthChanged: _repaint()
     onHeightChanged: _repaint()
     onRenderActiveChanged: _repaint()
@@ -78,11 +80,13 @@ Item {
             id: artSource
             anchors.fill: parent
             source: root.artUrl
+            sourceSize: Qt.size(256, 256)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            scale: root._animate ? 1.14 : 1.06
+            scale: (root._animate && root._hasArt) ? 1.14 : 1.06
 
             Behavior on scale {
+                enabled: Theme.motion.enabled && root._hasArt
                 NumberAnimation {
                     duration: Theme.motion.enabled ? 4000 : 0
                     easing.type: Easing.InOutSine
@@ -109,7 +113,10 @@ Item {
             saturation: 0.20
             opacity: root._hasArt ? (root.playing ? 0.50 : 0.34) : 0.0
 
-            Behavior on opacity { EffectsSpring { speed: "default" } }
+            Behavior on opacity {
+                enabled: Theme.motion.enabled
+                EffectsSpring { speed: "default" }
+            }
         }
 
         // Subtle readability scrim over album art

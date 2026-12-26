@@ -8,7 +8,7 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 340
     readonly property string anchorSection: ConfigService.moduleSection("status") || "right"
     readonly property real anchorX: ShellState.barMenuAnchorX
@@ -194,7 +194,7 @@ Item {
             label: "GPU"
             accentColor: Theme.color.tertiary
             detailText: SystemMonitorService.vramTotalGb > 0
-                ? (SystemMonitorService.vramUsedGb.toFixed(1) + "/" + SystemMonitorService.vramTotalGb.toFixed(1) + "G")
+                ? (SystemMonitorService.vramUsedGb.toFixed(1) + " / " + SystemMonitorService.vramTotalGb.toFixed(1) + " GB")
                 : ""
             tempText: SystemMonitorService.gpuTempC >= 0 ? (Math.round(SystemMonitorService.gpuTempC) + "°C") : ""
             tempHot: SystemMonitorService.gpuTempC >= 80
@@ -223,6 +223,8 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
                     text: "Disk (/)  " + SystemMonitorService.diskUsedGb.toFixed(0) + " / " + SystemMonitorService.diskTotalGb.toFixed(0) + " GB (" + SystemMonitorService.diskPercent + "%)"
                     color: Theme.color.onSurface
                     font.family: Theme.typography.labelMedium.family
@@ -268,6 +270,8 @@ Item {
                 Text {
                     visible: SystemMonitorService.loadAvgText !== ""
                     Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
                     text: "Load " + SystemMonitorService.loadAvgText
                     color: Theme.color.onSurfaceVariant
                     font.family: Theme.typography.labelSmall.family
@@ -277,7 +281,9 @@ Item {
 
                 Text {
                     visible: SystemMonitorService.swapTotalGb > 0
-                    text: "Swap " + SystemMonitorService.swapUsedGb.toFixed(1) + "/" + SystemMonitorService.swapTotalGb.toFixed(1) + "G"
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    text: "Swap " + SystemMonitorService.swapUsedGb.toFixed(1) + " / " + SystemMonitorService.swapTotalGb.toFixed(1) + " GB"
                     color: Theme.color.onSurfaceVariant
                     font.family: Theme.typography.labelSmall.family
                     font.pixelSize: Theme.typography.labelSmall.size
@@ -314,6 +320,7 @@ Item {
                     model: SystemMonitorService.topProcesses
 
                     delegate: RowLayout {
+                        id: procRow
                         required property var modelData
                         Layout.fillWidth: true
                         spacing: Theme.spacing.sm
@@ -321,14 +328,14 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
-                            text: modelData.name
+                            text: procRow.modelData.name
                             color: Theme.color.onSurface
                             font.family: Theme.typography.labelMedium.family
                             font.pixelSize: Theme.typography.labelMedium.size
                         }
 
                         Text {
-                            text: modelData.cpu.toFixed(1) + "% CPU"
+                            text: procRow.modelData.cpu.toFixed(1) + "% CPU"
                             color: Theme.color.primary
                             font.family: Theme.typography.labelSmall.family
                             font.pixelSize: Theme.typography.labelSmall.size
@@ -336,9 +343,10 @@ Item {
                         }
 
                         Text {
-                            Layout.preferredWidth: 52
+                            Layout.preferredWidth: 64
+                            elide: Text.ElideRight
                             horizontalAlignment: Text.AlignRight
-                            text: modelData.mem.toFixed(1) + "% RAM"
+                            text: procRow.modelData.mem.toFixed(1) + "% RAM"
                             color: Theme.color.onSurfaceVariant
                             font.family: Theme.typography.labelSmall.family
                             font.pixelSize: Theme.typography.labelSmall.size

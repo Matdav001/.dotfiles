@@ -19,6 +19,7 @@ SpringAnimation {
     }
 
     spring: Theme.motion.enabled ? root._token.spring : 0
+    velocity: Theme.motion.enabled ? 0 : 1e6
     damping: root._token.damping
     epsilon: root._token.epsilon
 }

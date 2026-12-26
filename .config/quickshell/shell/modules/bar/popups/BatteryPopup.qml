@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Quickshell.Services.UPower
 import "../../../common"
 import "../../../common/components"
@@ -9,23 +8,12 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 280
     readonly property string anchorSection: ConfigService.moduleSection("status") || "right"
     readonly property real anchorX: ShellState.barMenuAnchorX
 
     implicitHeight: batteryMenuCol.implicitHeight + Theme.spacing.md * 2
-
-    function toggleKeepAwake() {
-        const next = !ShellState.keepAwakeEnabled;
-        ShellState.keepAwakeEnabled = next;
-        Quickshell.execDetached([
-            "sh", "-c",
-            next
-                ? "pkill -f '^systemd-inhibit .*quickshell-awake'; systemd-inhibit --what=idle:sleep --who=quickshell-awake --why='User requested Keep Awake' sleep infinity >/dev/null 2>&1 &"
-                : "pkill -f '^systemd-inhibit .*quickshell-awake'"
-        ]);
-    }
 
     ColumnLayout {
         id: batteryMenuCol
@@ -44,7 +32,7 @@ Item {
                 icon: BatteryService.available ? BatteryService.batteryIcon : BatteryService.powerProfileIcon
                 iconSize: 18
                 fill: 1.0
-                color: BatteryService.charging ? Theme.color.success : Theme.color.primary
+                color: BatteryService.pluggedIn ? Theme.color.success : Theme.color.primary
             }
 
             Text {
@@ -84,7 +72,7 @@ Item {
                     text: BatteryService.percentage + "%"
                     color: BatteryService.criticalBattery
                         ? Theme.color.error
-                        : (BatteryService.charging ? Theme.color.success : Theme.color.onSurface)
+                        : (BatteryService.pluggedIn ? Theme.color.success : Theme.color.onSurface)
                     font.family: Theme.typography.titleLarge.family
                     font.pixelSize: Theme.typography.titleLarge.size
                     font.weight: Font.Bold
@@ -96,7 +84,7 @@ Item {
                     spacing: 1
 
                     Text {
-                        text: BatteryService.charging ? "Charging" : "Discharging"
+                        text: BatteryService.statusText
                         color: Theme.color.onSurface
                         font.family: Theme.typography.labelLarge.family
                         font.pixelSize: Theme.typography.labelLarge.size
@@ -109,8 +97,9 @@ Item {
                             const rate = (BatteryService.device && BatteryService.device.changeRate > 0.1)
                                 ? (" • " + BatteryService.device.changeRate.toFixed(1) + " W")
                                 : "";
-                            return base + rate;
+                            return base === BatteryService.statusText && rate === "" ? "" : (base + rate);
                         }
+                        visible: text !== ""
                         color: Theme.color.onSurfaceVariant
                         font.family: Theme.typography.labelSmall.family
                         font.pixelSize: Theme.typography.labelSmall.size
@@ -133,23 +122,21 @@ Item {
                 ]
 
                 delegate: ExpressiveSurface {
+                    id: profileRow
                     required property var modelData
-                    readonly property bool isSelected: BatteryService.powerProfile === modelData.profile
+                    readonly property bool isSelected: BatteryService.powerProfile === profileRow.modelData.profile
 
-                    visible: modelData.show
+                    visible: profileRow.modelData.show
                     Layout.fillWidth: true
-                    implicitHeight: modelData.show ? 38 : 0
+                    implicitHeight: profileRow.modelData.show ? 38 : 0
                     interactive: true
-                    active: isSelected
+                    active: profileRow.isSelected
                     baseRadius: Theme.shape.medium
                     activeRadius: Theme.shape.medium
-                    surfaceColor: isSelected ? Theme.color.secondaryContainer : "transparent"
-                    stateColor: isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                    surfaceColor: profileRow.isSelected ? Theme.color.secondaryContainer : "transparent"
+                    stateColor: profileRow.isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
 
-                    onClicked: {
-                        if (BatteryService.powerProfilesAvailable)
-                            PowerProfiles.profile = modelData.profile;
-                    }
+                    onClicked: BatteryService.setPowerProfile(profileRow.modelData.profile)
 
                     RowLayout {
                         anchors.fill: parent
@@ -158,23 +145,23 @@ Item {
                         spacing: Theme.spacing.sm
 
                         MaterialSymbol {
-                            icon: modelData.icon
+                            icon: profileRow.modelData.icon
                             iconSize: 16
-                            fill: isSelected ? 1.0 : 0.0
-                            color: isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
+                            fill: profileRow.isSelected ? 1.0 : 0.0
+                            color: profileRow.isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
                         }
 
                         Text {
                             Layout.fillWidth: true
-                            text: modelData.label
-                            color: isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                            text: profileRow.modelData.label
+                            color: profileRow.isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
                             font.family: Theme.typography.labelLarge.family
                             font.pixelSize: Theme.typography.labelLarge.size
-                            font.weight: isSelected ? Font.Bold : Font.Medium
+                            font.weight: profileRow.isSelected ? Font.Bold : Font.Medium
                         }
 
                         MaterialSymbol {
-                            visible: isSelected
+                            visible: profileRow.isSelected
                             icon: "check"
                             iconSize: 16
                             color: Theme.color.onSecondaryContainer
@@ -189,12 +176,12 @@ Item {
             Layout.fillWidth: true
             implicitHeight: 40
             interactive: true
-            active: ShellState.keepAwakeEnabled
+            active: SystemActionsService.keepAwakeEnabled
             baseRadius: Theme.shape.medium
             activeRadius: Theme.shape.medium
-            surfaceColor: ShellState.keepAwakeEnabled ? Theme.color.tertiaryContainer : Theme.color.surfaceContainerLow
-            stateColor: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
-            onClicked: root.toggleKeepAwake()
+            surfaceColor: SystemActionsService.keepAwakeEnabled ? Theme.color.tertiaryContainer : Theme.color.surfaceContainerLow
+            stateColor: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
+            onClicked: SystemActionsService.toggleKeepAwake()
 
             RowLayout {
                 anchors.fill: parent
@@ -205,22 +192,22 @@ Item {
                 MaterialSymbol {
                     icon: "coffee"
                     iconSize: 16
-                    fill: ShellState.keepAwakeEnabled ? 1.0 : 0.0
-                    color: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
+                    fill: SystemActionsService.keepAwakeEnabled ? 1.0 : 0.0
+                    color: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
                 }
 
                 Text {
                     Layout.fillWidth: true
                     text: "Keep Awake"
-                    color: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
+                    color: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurface
                     font.family: Theme.typography.labelLarge.family
                     font.pixelSize: Theme.typography.labelLarge.size
-                    font.weight: ShellState.keepAwakeEnabled ? Font.Bold : Font.Medium
+                    font.weight: SystemActionsService.keepAwakeEnabled ? Font.Bold : Font.Medium
                 }
 
                 Text {
-                    text: ShellState.keepAwakeEnabled ? "On" : "Off"
-                    color: ShellState.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
+                    text: SystemActionsService.keepAwakeEnabled ? "Active" : "Off"
+                    color: SystemActionsService.keepAwakeEnabled ? Theme.color.onTertiaryContainer : Theme.color.onSurfaceVariant
                     font.family: Theme.typography.labelSmall.family
                     font.pixelSize: Theme.typography.labelSmall.size
                 }

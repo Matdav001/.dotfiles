@@ -36,7 +36,7 @@ ExpressiveSurface {
     pressedRadius: root._spec.pressedRadius
 
     surfaceColor: {
-        if (root.disabled) {
+        if (root._effectivelyDisabled) {
             return (root.variant === "outlined" || root.variant === "text")
                 ? "transparent"
                 : Theme.withAlpha(Theme.color.onSurface, Theme.stateOpacity.disabledContainer);
@@ -59,7 +59,7 @@ ExpressiveSurface {
     }
 
     readonly property color contentColor: {
-        if (root.disabled)
+        if (root._effectivelyDisabled)
             return Theme.withAlpha(Theme.color.onSurface, Theme.stateOpacity.disabledContent);
         if (root.active)
             return Theme.color.onPrimary;
@@ -78,7 +78,7 @@ ExpressiveSurface {
         }
     }
 
-    readonly property var _textStyle: {
+    readonly property QtObject _textStyle: {
         switch (root.sizeSpec) {
         case "m":  return Theme.typography.titleMedium;
         case "l":  return Theme.typography.headlineSmall;
@@ -88,17 +88,24 @@ ExpressiveSurface {
     }
 
     stateColor: root.contentColor
-    outlineColor: root.variant === "outlined" ? Theme.color.outlineVariant : "transparent"
-    outlineWidth: root.variant === "outlined" ? 1 : 0
+    outlineColor: {
+        if (root.variant !== "outlined" || root.active)
+            return "transparent";
+        return root._effectivelyDisabled
+            ? Theme.withAlpha(Theme.color.onSurface, Theme.stateOpacity.disabledContainer)
+            : Theme.color.outlineVariant;
+    }
+    outlineWidth: (root.variant === "outlined" && !root.active) ? 1 : 0
 
     Behavior on implicitWidth {
-        enabled: root._layoutReady
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "fast" }
     }
 
     RowLayout {
         id: contentRow
         anchors.centerIn: parent
+        width: Math.min(implicitWidth, Math.max(0, parent.width - root.horizontalPadding * 2))
         spacing: root._spec.gap
 
         MaterialSymbol {
@@ -113,9 +120,12 @@ ExpressiveSurface {
 
         Text {
             Layout.alignment: Qt.AlignVCenter
+            Layout.fillWidth: true
             visible: root.text !== ""
             text: root.text
             color: root.contentColor
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             font.family: root._textStyle.family
             font.pixelSize: root._textStyle.size

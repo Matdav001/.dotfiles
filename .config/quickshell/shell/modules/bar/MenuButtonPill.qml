@@ -8,14 +8,13 @@ ExpressiveSurface {
     id: root
 
     active: ShellState.controlCenterOpen
-        && (!ShellState.activeControlCenterScreen || !QsWindow.window || ShellState.activeControlCenterScreen === QsWindow.window.screen)
+        && QsWindow.window !== null && ShellState.activeControlCenterScreen === QsWindow.window.screen
 
     function _syncAnchor() {
         if (root.active)
-            ShellState.statusPillCenterX = root.mapToItem(null, root.width / 2, 0).x;
+            ShellState.menuButtonCenterX = root.mapToItem(null, root.width / 2, 0).x;
     }
 
-    onXChanged: _syncAnchor()
     onWidthChanged: _syncAnchor()
 
     interactive: true

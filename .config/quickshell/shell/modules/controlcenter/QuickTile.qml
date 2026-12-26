@@ -11,6 +11,8 @@ ExpressiveSurface {
     property string subtitle: "Status"
 
     interactive: true
+    Accessible.role: Accessible.Button
+    Accessible.name: root.subtitle ? (root.title + ", " + root.subtitle) : root.title
     implicitHeight: 64
     Layout.fillWidth: true
 
@@ -41,7 +43,7 @@ ExpressiveSurface {
             implicitHeight: 36
             property real _targetRadius: root.active ? Theme.components.button.s.squareRadius : height / 2
             Behavior on _targetRadius {
-                enabled: root._layoutReady
+                enabled: root.layoutReady && Theme.motion.enabled
                 SpatialSpring { speed: "fast" }
             }
             radius: Math.max(0, Math.min(height / 2, _targetRadius))

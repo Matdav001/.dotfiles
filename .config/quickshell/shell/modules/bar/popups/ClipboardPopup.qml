@@ -3,31 +3,49 @@ import QtQuick.Layouts
 import "../../../common"
 import "../../../common/components"
 import "../../../services"
+import "."
 
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 350
     readonly property string anchorSection: ConfigService.moduleSection("status") || "right"
     readonly property real anchorX: ShellState.barMenuAnchorX
 
     implicitHeight: clipCol.implicitHeight + Theme.spacing.md * 2
 
-    property string searchQuery: ""
+    property int selectedIndex: 0
 
     onIsOpenChanged: {
-        if (!isOpen) {
-            root.searchQuery = "";
-            clipSearch.text = "";
+        if (root.isOpen) {
+            root.selectedIndex = 0;
+            if (ClipboardService.items.length > 0)
+                Qt.callLater(() => { if (root.isOpen && clipSearch) clipSearch.forceInputFocus(); });
+        } else {
+            clipSearch.clear();
+            root.selectedIndex = 0;
         }
     }
 
     readonly property var filteredItems: {
-        const q = root.searchQuery.trim().toLowerCase();
+        const q = clipSearch.text.trim().toLowerCase();
         if (!q)
             return ClipboardService.items;
         return ClipboardService.items.filter(it => it.text.toLowerCase().indexOf(q) !== -1);
+    }
+
+    onFilteredItemsChanged: {
+        if (root.selectedIndex >= root.filteredItems.length)
+            root.selectedIndex = Math.max(0, root.filteredItems.length - 1);
+    }
+
+    function activateSelected() {
+        if (root.filteredItems.length === 0)
+            return;
+        const idx = Math.max(0, Math.min(root.filteredItems.length - 1, root.selectedIndex));
+        ClipboardService.selectItem(root.filteredItems[idx].id);
+        ShellState.closeAllPopups();
     }
 
     ColumnLayout {
@@ -61,7 +79,7 @@ Item {
             }
 
             ExpressiveButton {
-                visible: ClipboardService.items.length > 0
+                visible: ClipboardService.items.some(it => !it.pinned)
                 sizeSpec: "xs"
                 variant: "text"
                 text: "Clear"
@@ -79,53 +97,18 @@ Item {
         }
 
         // Search box
-        Rectangle {
+        PopupSearchField {
+            id: clipSearch
             visible: ClipboardService.items.length > 0
-            Layout.fillWidth: true
-            implicitHeight: 34
-            radius: Theme.shape.full
-            color: Theme.color.surfaceContainerLow
-            border.width: clipSearch.activeFocus ? 2 : 1
-            border.color: clipSearch.activeFocus ? Theme.color.primary : Theme.withAlpha(Theme.color.outlineVariant, 0.45)
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.spacing.sm
-                anchors.rightMargin: Theme.spacing.xs
-                spacing: Theme.spacing.xs
-
-                MaterialSymbol {
-                    icon: "search"
-                    iconSize: 15
-                    color: Theme.color.onSurfaceVariant
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: clipSearch.text.length === 0
-                        text: "Filter clipboard history..."
-                        color: Theme.withAlpha(Theme.color.onSurfaceVariant, 0.65)
-                        font.family: Theme.typography.bodySmall.family
-                        font.pixelSize: Theme.typography.bodySmall.size
-                    }
-
-                    TextInput {
-                        id: clipSearch
-                        anchors.fill: parent
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: Theme.color.onSurface
-                        selectionColor: Theme.color.primaryContainer
-                        selectedTextColor: Theme.color.onPrimaryContainer
-                        font.family: Theme.typography.bodySmall.family
-                        font.pixelSize: Theme.typography.bodySmall.size
-                        clip: true
-                        onTextChanged: root.searchQuery = text
-                    }
-                }
+            placeholderText: "Filter clipboard history..."
+            onAccepted: root.activateSelected()
+            onMoveUp: {
+                if (root.filteredItems.length > 0)
+                    root.selectedIndex = Math.max(0, root.selectedIndex - 1);
+            }
+            onMoveDown: {
+                if (root.filteredItems.length > 0)
+                    root.selectedIndex = Math.min(root.filteredItems.length - 1, root.selectedIndex + 1);
             }
         }
 
@@ -153,6 +136,7 @@ Item {
             visible: root.filteredItems.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(300, clipListCol.implicitHeight)
+            contentWidth: width
             contentHeight: clipListCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.DragOverBounds
@@ -166,19 +150,24 @@ Item {
                     model: root.filteredItems
 
                     delegate: ExpressiveSurface {
+                        id: clipRow
                         required property var modelData
+                        required property int index
+                        readonly property bool isHighlighted: clipRow.modelData.pinned || clipRow.index === root.selectedIndex
 
                         Layout.fillWidth: true
                         implicitHeight: 52
                         interactive: true
-                        active: modelData.pinned
+                        active: clipRow.modelData.pinned
                         baseRadius: Theme.shape.medium
                         activeRadius: Theme.shape.medium
-                        surfaceColor: modelData.pinned ? Theme.color.secondaryContainer : Theme.color.surfaceContainerLow
-                        stateColor: modelData.pinned ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                        surfaceColor: clipRow.modelData.pinned
+                            ? Theme.color.secondaryContainer
+                            : (clipRow.index === root.selectedIndex ? Theme.color.surfaceContainerHigh : Theme.color.surfaceContainerLow)
+                        stateColor: clipRow.modelData.pinned ? Theme.color.onSecondaryContainer : Theme.color.onSurface
 
                         onClicked: {
-                            ClipboardService.selectItem(modelData.id);
+                            ClipboardService.selectItem(clipRow.modelData.id);
                             ShellState.closeAllPopups();
                         }
 
@@ -197,16 +186,17 @@ Item {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
-                                    text: modelData.preview
-                                    color: modelData.pinned ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                                    text: clipRow.modelData.preview
+                                    color: clipRow.modelData.pinned ? Theme.color.onSecondaryContainer : Theme.color.onSurface
                                     font.family: Theme.typography.bodySmall.family
                                     font.pixelSize: Theme.typography.bodySmall.size
                                     font.weight: Font.Medium
                                 }
 
                                 Text {
-                                    text: modelData.time + " • " + modelData.text.length + " chars"
-                                    color: modelData.pinned
+                                    readonly property int len: clipRow.modelData.text.length
+                                    text: clipRow.modelData.time + " • " + len + (len === 1 ? " char" : " chars")
+                                    color: clipRow.modelData.pinned
                                         ? Theme.withAlpha(Theme.color.onSecondaryContainer, 0.75)
                                         : Theme.color.onSurfaceVariant
                                     font.family: Theme.typography.labelSmall.family
@@ -221,8 +211,8 @@ Item {
                                 sizeSpec: "xs"
                                 variant: "standard"
                                 icon: "push_pin"
-                                contentColorOverride: modelData.pinned ? Theme.color.primary : Theme.color.onSurfaceVariant
-                                onClicked: ClipboardService.togglePin(modelData.id)
+                                contentColorOverride: clipRow.modelData.pinned ? Theme.color.primary : "transparent"
+                                onClicked: ClipboardService.togglePin(clipRow.modelData.id)
                             }
 
                             ExpressiveIconButton {
@@ -231,8 +221,7 @@ Item {
                                 sizeSpec: "xs"
                                 variant: "standard"
                                 icon: "delete"
-                                contentColorOverride: Theme.color.onSurfaceVariant
-                                onClicked: ClipboardService.removeItem(modelData.id)
+                                onClicked: ClipboardService.removeItem(clipRow.modelData.id)
                             }
                         }
                     }

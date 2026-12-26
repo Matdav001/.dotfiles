@@ -26,8 +26,12 @@ Rectangle {
     property bool interactive: false
     property bool disabled: false
     property bool acceptWheel: false
+    property bool acceptRightClick: false
+
+    readonly property bool _effectivelyDisabled: root.disabled || !root.enabled
 
     property bool _layoutReady: false
+    readonly property bool layoutReady: root._layoutReady
 
     function _armLayoutReady() {
         if (root._layoutReady || !root.visible || root.width <= 0 || root.height <= 0)
@@ -57,7 +61,7 @@ Rectangle {
     onWidthChanged: root._armLayoutReady()
     onHeightChanged: root._armLayoutReady()
 
-    activeFocusOnTab: root.interactive && !root.disabled
+    activeFocusOnTab: root.interactive && !root._effectivelyDisabled
 
     // Expose interaction state
     readonly property bool hovered: mouseLoader.item ? mouseLoader.item.containsMouse : false
@@ -68,19 +72,19 @@ Rectangle {
     signal wheelScrolled(var wheel)
 
     Keys.onReturnPressed: event => {
-        if (root.interactive && !root.disabled) {
+        if (root.interactive && !root._effectivelyDisabled) {
             root.clicked(null);
             event.accepted = true;
         }
     }
     Keys.onEnterPressed: event => {
-        if (root.interactive && !root.disabled) {
+        if (root.interactive && !root._effectivelyDisabled) {
             root.clicked(null);
             event.accepted = true;
         }
     }
     Keys.onSpacePressed: event => {
-        if (root.interactive && !root.disabled) {
+        if (root.interactive && !root._effectivelyDisabled) {
             root.clicked(null);
             event.accepted = true;
         }
@@ -97,7 +101,7 @@ Rectangle {
     readonly property real _resolvedPressed: Math.min(root.pressedRadius, root._fullRadius)
 
     property real _animatedRadius: {
-        if (root.interactive && root.pressed && !root.disabled)
+        if (root.interactive && root.pressed && !root._effectivelyDisabled)
             return root._resolvedPressed;
         if (root.active)
             return root._resolvedActive;
@@ -105,7 +109,7 @@ Rectangle {
     }
 
     Behavior on _animatedRadius {
-        enabled: root._layoutReady && root.interactive
+        enabled: root._layoutReady && root.interactive && Theme.motion.enabled
         SpatialSpring { speed: root.morphSpeed }
     }
 
@@ -124,6 +128,7 @@ Rectangle {
     Loader {
         id: stateLayerLoader
         anchors.fill: parent
+        z: 1
         active: root.interactive
         sourceComponent: StateLayer {
             radius: root.radius
@@ -131,7 +136,7 @@ Rectangle {
             hovered: root.hovered
             focused: root.activeFocus
             pressed: root.pressed
-            disabled: root.disabled
+            disabled: root._effectivelyDisabled
         }
     }
 
@@ -141,10 +146,10 @@ Rectangle {
         active: root.interactive
         sourceComponent: MouseArea {
             anchors.fill: parent
-            enabled: root.interactive && !root.disabled
+            enabled: root.interactive && !root._effectivelyDisabled
             hoverEnabled: true
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            cursorShape: !root.disabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            acceptedButtons: root.acceptRightClick ? (Qt.LeftButton | Qt.RightButton) : Qt.LeftButton
+            cursorShape: !root._effectivelyDisabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 
             onPressed: mouse => {
                 if (stateLayerLoader.item)

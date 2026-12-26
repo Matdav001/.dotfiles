@@ -2,8 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import "../common"
 
@@ -18,14 +16,20 @@ Singleton {
         objects: [root.sink, root.source]
     }
 
-    readonly property bool ready: Pipewire.ready && root.sink !== null && root.sink.audio !== null
-    readonly property real volume: (root.sink && root.sink.audio) ? Math.max(0.0, Math.min(1.0, root.sink.audio.volume)) : 0.0
-    readonly property bool muted: (root.sink && root.sink.audio) ? root.sink.audio.muted : false
+    readonly property bool ready: Pipewire.ready && root.sink !== null && root.sink.ready && root.sink.audio !== null
+    readonly property real volume: {
+        const v = (root.sink && root.sink.ready && root.sink.audio) ? root.sink.audio.volume : 0.0;
+        return Number.isFinite(v) ? Math.max(0.0, Math.min(1.0, v)) : 0.0;
+    }
+    readonly property bool muted: (root.sink && root.sink.ready && root.sink.audio) ? root.sink.audio.muted : false
     readonly property int percentage: Math.round(root.volume * 100)
     readonly property string sinkDescription: (root.sink && root.sink.description) ? root.sink.description : "Audio Output"
 
-    readonly property real micVolume: (root.source && root.source.audio) ? Math.max(0.0, Math.min(1.0, root.source.audio.volume)) : 0.0
-    readonly property bool micMuted: (root.source && root.source.audio) ? root.source.audio.muted : false
+    readonly property real micVolume: {
+        const v = (root.source && root.source.ready && root.source.audio) ? root.source.audio.volume : 0.0;
+        return Number.isFinite(v) ? Math.max(0.0, Math.min(1.0, v)) : 0.0;
+    }
+    readonly property bool micMuted: (root.source && root.source.ready && root.source.audio) ? root.source.audio.muted : false
 
     function _iconForState(pct, isMuted) {
         if (isMuted || pct <= 0)
@@ -38,13 +42,12 @@ Singleton {
     }
 
     readonly property string volumeIcon: root._iconForState(root.percentage, root.muted)
-
     readonly property string micIcon: root.micMuted ? "mic_off" : "mic"
 
     function setVolume(newVolume, triggerOsd = true) {
-        if (!root.sink || !root.sink.audio)
+        if (!root.sink || !root.sink.ready || !root.sink.audio || !Number.isFinite(newVolume))
             return;
-        const clamped = Math.round(Math.max(0.0, Math.min(1.0, newVolume)) * 20) / 20;
+        const clamped = Math.round(Math.max(0.0, Math.min(1.0, newVolume)) * 100) / 100;
         const nextMuted = clamped > 0 ? false : root.sink.audio.muted;
         const nextPct = Math.round(clamped * 100);
         if (root.sink.audio.muted && clamped > 0)
@@ -62,20 +65,23 @@ Singleton {
     }
 
     function setMicVolume(newVolume) {
-        if (!root.source || !root.source.audio)
+        if (!root.source || !root.source.ready || !root.source.audio || !Number.isFinite(newVolume))
             return;
-        const clamped = Math.round(Math.max(0.0, Math.min(1.0, newVolume)) * 20) / 20;
+        const clamped = Math.round(Math.max(0.0, Math.min(1.0, newVolume)) * 100) / 100;
         if (root.source.audio.muted && clamped > 0)
             root.source.audio.muted = false;
         root.source.audio.volume = clamped;
     }
 
     function adjustVolume(delta, triggerOsd = true) {
-        setVolume(root.volume + delta, triggerOsd);
+        if (!Number.isFinite(delta))
+            return;
+        const snapped = Math.round((root.volume + delta) * 20) / 20;
+        setVolume(snapped, triggerOsd);
     }
 
     function toggleMute(triggerOsd = true) {
-        if (!root.sink || !root.sink.audio)
+        if (!root.sink || !root.sink.ready || !root.sink.audio)
             return;
         const nextMuted = !root.sink.audio.muted;
         const curVol = root.volume;
@@ -93,16 +99,14 @@ Singleton {
     }
 
     function toggleMicMute() {
-        if (!root.source || !root.source.audio)
+        if (!root.source || !root.source.ready || !root.source.audio)
             return;
         root.source.audio.muted = !root.source.audio.muted;
     }
 
-    // Live audio energy (0.0..1.0) for music-reactive wave background
+    // Live audio energy (0.0..1.0) via native PipeWire peak monitor (zero subprocesses)
     readonly property bool anyMediaPlaying: {
-        const list = Mpris.players.values;
-        if (!list)
-            return false;
+        const list = ShellState.mediaPlayers;
         for (let i = 0; i < list.length; ++i) {
             if (list[i] && list[i].isPlaying)
                 return true;
@@ -125,55 +129,20 @@ Singleton {
             root.audioLevel = 0.0;
     }
 
-    Process {
-        id: levelProc
-        running: root.visualizerNeeded
-        command: [
-            "python3", "-u", "-c",
-            "import sys, struct, math, subprocess, signal\n"
-            + "N = 266\n"
-            + "smooth = 0.0\n"
-            + "peak = 0.04\n"
-            + "proc = subprocess.Popen(\n"
-            + "    ['parec', '-d', '@DEFAULT_MONITOR@', '--rate=8000', '--channels=1', '--format=s16le', '--latency-msec=33'],\n"
-            + "    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL\n"
-            + ")\n"
-            + "def _stop(*_):\n"
-            + "    proc.terminate()\n"
-            + "    sys.exit(0)\n"
-            + "signal.signal(signal.SIGTERM, _stop)\n"
-            + "signal.signal(signal.SIGINT, _stop)\n"
-            + "try:\n"
-            + "    buf = proc.stdout\n"
-            + "    while True:\n"
-            + "        raw = buf.read(N * 2)\n"
-            + "        if len(raw) < N * 2:\n"
-            + "            break\n"
-            + "        samples = struct.unpack('<' + 'h' * N, raw)\n"
-            + "        rms = math.sqrt(sum(s * s for s in samples) / N) / 32768.0\n"
-            + "        peak = max(0.015, peak * 0.99, rms)\n"
-            + "        norm = min(1.0, (rms / peak) ** 0.8)\n"
-            + "        alpha = 0.55 if norm > smooth else 0.18\n"
-            + "        smooth = smooth * (1.0 - alpha) + norm * alpha\n"
-            + "        print(f'{smooth:.3f}', flush=True)\n"
-            + "except (BrokenPipeError, KeyboardInterrupt, SystemExit):\n"
-            + "    pass\n"
-            + "finally:\n"
-            + "    proc.terminate()\n"
-            + "    try:\n"
-            + "        proc.wait(timeout=1)\n"
-            + "    except subprocess.TimeoutExpired:\n"
-            + "        proc.kill()\n"
-        ]
+    PwNodePeakMonitor {
+        id: peakMonitor
+        node: root.sink
+        enabled: root.visualizerNeeded
 
-        stdout: SplitParser {
-            onRead: line => {
-                const v = parseFloat(line.trim());
-                if (!isNaN(v))
-                    root.audioLevel = Math.max(0.0, Math.min(1.0, v));
+        onPeakChanged: {
+            if (!root.visualizerNeeded) {
+                root.audioLevel = 0.0;
+                return;
             }
+            const raw = Number.isFinite(peak) ? Math.max(0.0, Math.min(1.0, peak)) : 0.0;
+            const shaped = Math.pow(raw, 0.75);
+            const alpha = shaped > root.audioLevel ? 0.55 : 0.2;
+            root.audioLevel = Math.max(0.0, Math.min(1.0, root.audioLevel * (1.0 - alpha) + shaped * alpha));
         }
-
-        onExited: root.audioLevel = 0.0
     }
 }

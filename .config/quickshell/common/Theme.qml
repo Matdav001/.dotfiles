@@ -11,18 +11,41 @@ Singleton {
     // 1. DYNAMIC PALETTE CONFIGURATION (MATUGEN LIVE RELOAD + FALLBACK)
     // =========================================================================
 
-    readonly property string matugenPath: ConfigService.matugenPath !== ""
-        ? ConfigService.matugenPath
-        : (Quickshell.env("QUICKSHELL_MATUGEN_PATH")
-            || ((Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/matugen/colors.json"))
+    readonly property string matugenPath: {
+        const raw = ConfigService.matugenPath.trim();
+        if (raw !== "") {
+            if (raw.startsWith("~/")) {
+                const home = Quickshell.env("HOME");
+                return home ? (home + raw.substring(1)) : "";
+            }
+            return raw;
+        }
+        const envPath = Quickshell.env("QUICKSHELL_MATUGEN_PATH");
+        if (envPath)
+            return envPath;
+        const xdgCache = Quickshell.env("XDG_CACHE_HOME");
+        if (xdgCache)
+            return xdgCache + "/matugen/colors.json";
+        const home = Quickshell.env("HOME");
+        return home ? (home + "/.cache/matugen/colors.json") : "";
+    }
 
     readonly property string mode: ConfigService.themeMode // "dark" | "light"
-    property string _rawPaletteJson: ""
-    property var _dynamicColors: ({})
+    property var _parsedPalette: null
 
-    onModeChanged: {
-        if (root._rawPaletteJson !== "")
-            root._parsePalette(root._rawPaletteJson);
+    readonly property var _dynamicColors: {
+        const p = root._parsedPalette;
+        if (!p || typeof p !== "object")
+            return ({});
+        const m = root.mode;
+        if (p.colors && typeof p.colors === "object") {
+            if (p.colors[m] && typeof p.colors[m] === "object")
+                return p.colors[m];
+            return p.colors;
+        }
+        if (p[m] && typeof p[m] === "object")
+            return p[m];
+        return p;
     }
 
     FileView {
@@ -32,33 +55,27 @@ Singleton {
         printErrors: false
 
         onFileChanged: reload()
-        onLoaded: {
-            root._rawPaletteJson = text();
-            root._parsePalette(root._rawPaletteJson);
-        }
+        onLoaded: root._parsePalette(text())
         onLoadFailed: {
-            root._rawPaletteJson = "";
-            root._dynamicColors = ({});
+            root._parsedPalette = null;
         }
     }
 
     function _parsePalette(rawJson) {
         if (!rawJson || rawJson.trim() === "") {
-            _dynamicColors = ({});
+            root._parsedPalette = null;
             return;
         }
         try {
             const parsed = JSON.parse(rawJson);
-            if (parsed.colors && parsed.colors[root.mode]) {
-                _dynamicColors = parsed.colors[root.mode];
-            } else if (parsed[root.mode]) {
-                _dynamicColors = parsed[root.mode];
-            } else {
-                _dynamicColors = parsed;
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                root._parsedPalette = null;
+                return;
             }
+            root._parsedPalette = parsed;
         } catch (e) {
             console.warn("[Theme] Failed to parse matugen palette JSON:", e);
-            _dynamicColors = ({});
+            root._parsedPalette = null;
         }
     }
 
@@ -94,9 +111,10 @@ Singleton {
     }
 
     function withAlpha(col, alpha) {
+        const a = Number.isFinite(alpha) ? Math.max(0.0, Math.min(1.0, alpha)) : 1.0;
         if (!col)
-            return Qt.rgba(0, 0, 0, alpha);
-        return Qt.rgba(col.r, col.g, col.b, alpha);
+            return Qt.rgba(0, 0, 0, a);
+        return Qt.alpha(col, a);
     }
 
     // =========================================================================
@@ -357,7 +375,6 @@ Singleton {
         readonly property string familyIcon: "JetBrainsMono Nerd Font Propo"
 
         readonly property var tabularNums: ({ "tnum": 1 })
-        readonly property var standardNums: ({ "tnum": 0 })
 
         readonly property QtObject displayLarge: QtObject {
             readonly property string family: root.typography.familyDisplay
@@ -529,10 +546,5 @@ Singleton {
         readonly property int durationShort: enabled ? 150 : 0
         readonly property int durationMedium: enabled ? 250 : 0
         readonly property int durationLong: enabled ? 400 : 0
-
-        // M3 Cubic Bezier Curves
-        readonly property var bezierEmphasizedDecelerate: [0.05, 0.7, 0.1, 1.0, 1.0, 1.0]
-        readonly property var bezierEmphasizedAccelerate: [0.3, 0.0, 0.8, 0.15, 1.0, 1.0]
-        readonly property var bezierStandard:             [0.2, 0.0, 0.0, 1.0, 1.0, 1.0]
     }
 }

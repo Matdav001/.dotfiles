@@ -21,10 +21,14 @@ FloatingWindow {
 
     Shortcut {
         sequences: [StandardKey.Cancel]
-        onActivated: ShellState.settingsOpen = false
+        onActivated: {
+            if (!settingsView.handleEscape())
+                ShellState.settingsOpen = false;
+        }
     }
 
     SettingsView {
+        id: settingsView
         anchors.fill: parent
     }
 }

@@ -15,7 +15,13 @@ Singleton {
         path: "/etc/passwd"
         printErrors: false
         onLoaded: root._parsePasswd(text())
-        onLoadFailed: root._ensureFallbackUser()
+        onLoadFailed: {
+            root.users.clear();
+            root._ensureFallbackUser();
+            root.loaded = true;
+            if (root.users.count > 0 && !GreeterService.selectedUser)
+                GreeterService.selectUser(root.users.get(0).username);
+        }
     }
 
     function _parsePasswd(content) {
@@ -32,19 +38,17 @@ Singleton {
             const uid = parseInt(parts[2], 10);
             const gecos = (parts[4] || "").split(",")[0].trim();
             const homeDir = parts[5];
-            const shell = parts[6];
+            const shell = parts[6] || "";
 
             if (isNaN(uid) || uid < 1000 || uid >= 60000)
                 continue;
-            if (shell.endsWith("nologin") || shell.endsWith("false"))
+            if (!shell || shell.endsWith("nologin") || shell.endsWith("false"))
                 continue;
 
             root.users.append({
                 "username": username,
                 "displayName": gecos.length > 0 ? gecos : username,
                 "homeDir": homeDir,
-                "avatarPath": "/var/lib/AccountsService/icons/" + username,
-                "facePath": homeDir + "/.face",
                 "initials": (gecos.length > 0 ? gecos : username).substring(0, 2).toUpperCase()
             });
         }
@@ -53,7 +57,6 @@ Singleton {
         root.loaded = true;
 
         if (root.users.count > 0) {
-            // Only preselect $USER if it is an actual login user (never the "greeter" service user)
             const envUser = Quickshell.env("USER") || "";
             let targetUser = root.users.get(0).username;
             for (let i = 0; i < root.users.count; ++i) {
@@ -72,13 +75,12 @@ Singleton {
 
     function _ensureFallbackUser() {
         if (root.users.count === 0) {
-            const fallback = Quickshell.env("USER") || "linux";
+            const envUser = Quickshell.env("USER") || "";
+            const fallback = (envUser && envUser !== "greeter" && envUser !== "root") ? envUser : "user";
             root.users.append({
                 "username": fallback,
                 "displayName": fallback.charAt(0).toUpperCase() + fallback.slice(1),
                 "homeDir": "/home/" + fallback,
-                "avatarPath": "/var/lib/AccountsService/icons/" + fallback,
-                "facePath": "/home/" + fallback + "/.face",
                 "initials": fallback.substring(0, 2).toUpperCase()
             });
         }

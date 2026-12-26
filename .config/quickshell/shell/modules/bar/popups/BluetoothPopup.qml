@@ -8,7 +8,7 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 300
     readonly property string anchorSection: ConfigService.moduleSection("status") || "right"
     readonly property real anchorX: ShellState.barMenuAnchorX
@@ -17,10 +17,17 @@ Item {
 
     readonly property bool discovering: NetworkBluetooth.btAdapter ? NetworkBluetooth.btAdapter.discovering : false
 
-    onIsOpenChanged: {
-        if (!isOpen && NetworkBluetooth.btAdapter && NetworkBluetooth.btAdapter.discovering)
+    function _stopDiscovery() {
+        if (NetworkBluetooth.btAdapter && NetworkBluetooth.btAdapter.discovering)
             NetworkBluetooth.btAdapter.discovering = false;
     }
+
+    onIsOpenChanged: {
+        if (!isOpen)
+            root._stopDiscovery();
+    }
+
+    Component.onDestruction: root._stopDiscovery()
 
     readonly property var pairedDevices: {
         if (!NetworkBluetooth.btEnabled || !Bluetooth.devices)
@@ -94,7 +101,7 @@ Item {
 
             ExpressiveSwitch {
                 checked: NetworkBluetooth.btEnabled
-                enabled: NetworkBluetooth.btAvailable
+                enabled: NetworkBluetooth.btAvailable && !NetworkBluetooth.btBusy && !NetworkBluetooth.btBlocked
                 onToggled: NetworkBluetooth.toggleBluetooth()
             }
 
@@ -130,6 +137,7 @@ Item {
             visible: NetworkBluetooth.btEnabled && root.pairedDevices.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(220, btDevCol.implicitHeight)
+            contentWidth: width
             contentHeight: btDevCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.DragOverBounds
@@ -143,21 +151,23 @@ Item {
                     model: root.pairedDevices
 
                     delegate: ExpressiveSurface {
+                        id: pairedRow
                         required property BluetoothDevice modelData
-                        readonly property bool isConnected: modelData ? modelData.connected : false
+                        readonly property bool isConnected: pairedRow.modelData ? pairedRow.modelData.connected : false
+                        readonly property bool isPairing: pairedRow.modelData ? pairedRow.modelData.pairing : false
 
                         Layout.fillWidth: true
                         implicitHeight: 40
                         interactive: true
-                        active: isConnected
+                        active: pairedRow.isConnected
                         baseRadius: Theme.shape.medium
                         activeRadius: Theme.shape.medium
-                        surfaceColor: isConnected ? Theme.color.secondaryContainer : "transparent"
-                        stateColor: isConnected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                        surfaceColor: pairedRow.isConnected ? Theme.color.secondaryContainer : "transparent"
+                        stateColor: pairedRow.isConnected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
 
                         onClicked: {
-                            if (modelData)
-                                modelData.connected = !modelData.connected;
+                            if (pairedRow.modelData && !pairedRow.isPairing)
+                                pairedRow.modelData.connected = !pairedRow.modelData.connected;
                         }
 
                         RowLayout {
@@ -167,23 +177,23 @@ Item {
                             spacing: Theme.spacing.sm
 
                             MaterialSymbol {
-                                icon: isConnected ? "bluetooth_connected" : "bluetooth"
+                                icon: pairedRow.isConnected ? "bluetooth_connected" : "bluetooth"
                                 iconSize: 16
-                                color: isConnected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
+                                color: pairedRow.isConnected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
-                                text: modelData ? (modelData.name || modelData.deviceName || modelData.address) : ""
-                                color: isConnected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                                text: pairedRow.modelData ? (pairedRow.modelData.name || pairedRow.modelData.deviceName || pairedRow.modelData.address) : ""
+                                color: pairedRow.isConnected ? Theme.color.onSecondaryContainer : Theme.color.onSurface
                                 font.family: Theme.typography.labelLarge.family
                                 font.pixelSize: Theme.typography.labelLarge.size
-                                font.weight: isConnected ? Font.Bold : Font.Medium
+                                font.weight: pairedRow.isConnected ? Font.Bold : Font.Medium
                             }
 
                             Rectangle {
-                                visible: isConnected && modelData && modelData.batteryAvailable
+                                visible: pairedRow.isConnected && pairedRow.modelData && pairedRow.modelData.batteryAvailable
                                 implicitHeight: 20
                                 implicitWidth: btBatText.implicitWidth + 10
                                 radius: Theme.shape.full
@@ -192,7 +202,7 @@ Item {
                                 Text {
                                     id: btBatText
                                     anchors.centerIn: parent
-                                    text: (modelData && modelData.batteryAvailable) ? (Math.round(modelData.battery * 100) + "%") : ""
+                                    text: (pairedRow.modelData && pairedRow.modelData.batteryAvailable) ? (Math.round(pairedRow.modelData.battery * 100) + "%") : ""
                                     color: Theme.color.onSurfaceVariant
                                     font.family: Theme.typography.labelSmall.family
                                     font.pixelSize: Theme.typography.labelSmall.size
@@ -201,9 +211,9 @@ Item {
                             }
 
                             Text {
-                                visible: isConnected || (modelData && modelData.pairing)
-                                text: (modelData && modelData.pairing) ? "Pairing..." : "Connected"
-                                color: Theme.color.onSecondaryContainer
+                                visible: pairedRow.isConnected || pairedRow.isPairing
+                                text: pairedRow.isPairing ? "Pairing..." : "Connected"
+                                color: pairedRow.isConnected ? Theme.color.onSecondaryContainer : Theme.color.primary
                                 font.family: Theme.typography.labelSmall.family
                                 font.pixelSize: Theme.typography.labelSmall.size
                             }
@@ -232,7 +242,10 @@ Item {
                 model: root.availableDevices
 
                 delegate: ExpressiveSurface {
+                    id: nearbyRow
                     required property BluetoothDevice modelData
+                    readonly property bool isPairing: nearbyRow.modelData ? nearbyRow.modelData.pairing : false
+
                     Layout.fillWidth: true
                     implicitHeight: 38
                     interactive: true
@@ -240,8 +253,8 @@ Item {
                     surfaceColor: Theme.color.surfaceContainerLow
 
                     onClicked: {
-                        if (modelData)
-                            modelData.pair();
+                        if (nearbyRow.modelData && !nearbyRow.isPairing)
+                            nearbyRow.modelData.pair();
                     }
 
                     RowLayout {
@@ -259,14 +272,14 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
-                            text: modelData ? (modelData.name || modelData.deviceName || modelData.address) : ""
+                            text: nearbyRow.modelData ? (nearbyRow.modelData.name || nearbyRow.modelData.deviceName || nearbyRow.modelData.address) : ""
                             color: Theme.color.onSurface
                             font.family: Theme.typography.labelLarge.family
                             font.pixelSize: Theme.typography.labelLarge.size
                         }
 
                         Text {
-                            text: (modelData && modelData.pairing) ? "Pairing..." : "Pair"
+                            text: nearbyRow.isPairing ? "Pairing..." : "Pair"
                             color: Theme.color.primary
                             font.family: Theme.typography.labelSmall.family
                             font.pixelSize: Theme.typography.labelSmall.size

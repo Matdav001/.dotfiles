@@ -63,8 +63,25 @@ Singleton {
     }
 
     onActiveChanged: {
-        if (active && !pollProc.running)
-            pollProc.running = true;
+        if (active) {
+            root._prevTotal = 0;
+            root._prevIdle = 0;
+            if (!pollProc.running)
+                pollProc.running = true;
+            quickFollowUpTimer.restart();
+        } else {
+            quickFollowUpTimer.stop();
+        }
+    }
+
+    Timer {
+        id: quickFollowUpTimer
+        interval: 220
+        repeat: false
+        onTriggered: {
+            if (root.active && !pollProc.running)
+                pollProc.running = true;
+        }
     }
 
     Timer {
@@ -79,33 +96,48 @@ Singleton {
 
     Process {
         id: pollProc
+        environment: ({ LC_ALL: "C" })
         command: [
             "sh", "-c",
-            "head -n1 /proc/stat; "
+            "read -r statline < /proc/stat && echo \"$statline\"; "
             + "awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/{print $1,$2}' /proc/meminfo; "
-            + "echo \"UPTIME $(cat /proc/uptime)\"; "
-            + "echo \"LOADAVG $(awk '{print $1,$2,$3}' /proc/loadavg)\"; "
-            + "df -B1 / | awk 'NR==2{print \"DISK\",$3,$2,$5}'; "
-            + "ps -eo comm=,%cpu=,%mem= --sort=-%cpu | head -n 4 | awk '{print \"PROC\",$1,$2,$3}'; "
+            + "read -r upline < /proc/uptime && echo \"UPTIME $upline\"; "
+            + "read -r loadline < /proc/loadavg && echo \"LOADAVG $loadline\"; "
+            + "df -B1 --output=used,size,pcent / | awk 'NR==2{print \"DISK\",$1,$2,$3}'; "
+            + "ps -eo %cpu=,%mem=,comm= --sort=-%cpu | head -n 4 | awk '{cpu=$1; mem=$2; $1=$2=\"\"; sub(/^[ \\t]+/, \"\"); print \"PROC\\t\" cpu \"\\t\" mem \"\\t\" $0}'; "
             + "for d in /sys/class/hwmon/hwmon*; do "
-            + "  n=$(cat \"$d/name\" 2>/dev/null); "
-            + "  t=$(cat \"$d/temp1_input\" 2>/dev/null); "
-            + "  [ -n \"$n\" ] && [ -n \"$t\" ] && echo \"HWMON $n $t\"; "
+            + "  read -r n < \"$d/name\" 2>/dev/null || continue; "
+            + "  t=\"\"; "
+            + "  for tf in \"$d\"/temp*_input; do "
+            + "    [ -r \"$tf\" ] && read -r t < \"$tf\" 2>/dev/null && [ -n \"$t\" ] && break; "
+            + "  done; "
+            + "  [ -n \"$t\" ] && echo \"HWMON $n $t\"; "
             + "done; "
             + "for g in /sys/class/drm/card*/device; do "
+            + "  if [ -r \"$g/power/runtime_status\" ]; then "
+            + "    read -r rs < \"$g/power/runtime_status\" 2>/dev/null || rs=\"\"; "
+            + "    [ \"$rs\" = \"suspended\" ] && continue; "
+            + "  fi; "
             + "  if [ -r \"$g/gpu_busy_percent\" ]; then "
-            + "    echo \"GPUBUSY $(cat \"$g/gpu_busy_percent\")\"; "
-            + "    [ -r \"$g/mem_info_vram_used\" ] && echo \"VRAMUSED $(cat \"$g/mem_info_vram_used\")\"; "
-            + "    [ -r \"$g/mem_info_vram_total\" ] && echo \"VRAMTOTAL $(cat \"$g/mem_info_vram_total\")\"; "
+            + "    read -r gb < \"$g/gpu_busy_percent\" 2>/dev/null && echo \"GPUBUSY $gb\"; "
+            + "    [ -r \"$g/mem_info_vram_used\" ] && read -r vu < \"$g/mem_info_vram_used\" 2>/dev/null && echo \"VRAMUSED $vu\"; "
+            + "    [ -r \"$g/mem_info_vram_total\" ] && read -r vt < \"$g/mem_info_vram_total\" 2>/dev/null && echo \"VRAMTOTAL $vt\"; "
             + "    break; "
             + "  fi; "
             + "done"
         ]
 
+        property real cpuTotalFound: 0
+        property real cpuIdleFound: 0
         property real memTotalKb: 0
         property real memAvailKb: 0
         property real swapTotalKb: 0
         property real swapFreeKb: 0
+        property string loadAvgFound: ""
+        property real uptimeFound: -1
+        property real diskUsedFound: -1
+        property real diskTotalFound: -1
+        property int diskPctFound: -1
         property var collectedProcs: []
         property real cpuTempFound: -1
         property real gpuTempFound: -1
@@ -115,10 +147,17 @@ Singleton {
         property real vramTotalBytes: -1
 
         onStarted: {
+            cpuTotalFound = 0;
+            cpuIdleFound = 0;
             memTotalKb = 0;
             memAvailKb = 0;
             swapTotalKb = 0;
             swapFreeKb = 0;
+            loadAvgFound = "";
+            uptimeFound = -1;
+            diskUsedFound = -1;
+            diskTotalFound = -1;
+            diskPctFound = -1;
             collectedProcs = [];
             cpuTempFound = -1;
             gpuTempFound = -1;
@@ -137,19 +176,14 @@ Singleton {
                 if (s.startsWith("cpu ")) {
                     const p = s.split(/\s+/);
                     if (p.length >= 5) {
+                        // Sum user..steal (indices 1..8) to avoid double-counting guest/guest_nice
                         let total = 0;
-                        for (let i = 1; i < p.length; ++i)
+                        const limit = Math.min(9, p.length);
+                        for (let i = 1; i < limit; ++i)
                             total += Number(p[i]) || 0;
                         const idle = (Number(p[4]) || 0) + (Number(p[5]) || 0);
-                        if (root._prevTotal > 0 && total > root._prevTotal) {
-                            const dTotal = total - root._prevTotal;
-                            const dIdle = idle - root._prevIdle;
-                            const pct = Math.round(((dTotal - dIdle) / dTotal) * 100);
-                            root.cpuPercent = Math.max(0, Math.min(100, pct));
-                            root.cpuHistory = root._pushHistory(root.cpuHistory, root.cpuPercent);
-                        }
-                        root._prevTotal = total;
-                        root._prevIdle = idle;
+                        pollProc.cpuTotalFound = total;
+                        pollProc.cpuIdleFound = idle;
                     }
                 } else if (s.startsWith("MemTotal:")) {
                     pollProc.memTotalKb = parseFloat(s.split(/\s+/)[1]) || 0;
@@ -160,29 +194,31 @@ Singleton {
                 } else if (s.startsWith("SwapFree:")) {
                     pollProc.swapFreeKb = parseFloat(s.split(/\s+/)[1]) || 0;
                 } else if (s.startsWith("LOADAVG ")) {
-                    root.loadAvgText = s.substring(8).trim();
-                } else if (s.startsWith("PROC ")) {
-                    const p = s.split(/\s+/);
+                    const lp = s.substring(8).trim().split(/\s+/);
+                    if (lp.length >= 3)
+                        pollProc.loadAvgFound = lp[0] + " " + lp[1] + " " + lp[2];
+                } else if (s.startsWith("PROC\t")) {
+                    const p = s.split("\t");
                     if (p.length >= 4) {
                         pollProc.collectedProcs.push({
-                            name: p[1],
-                            cpu: parseFloat(p[2]) || 0,
-                            mem: parseFloat(p[3]) || 0
+                            name: p.slice(3).join("\t").trim() || "process",
+                            cpu: parseFloat(p[1]) || 0,
+                            mem: parseFloat(p[2]) || 0
                         });
                     }
                 } else if (s.startsWith("UPTIME ")) {
                     const up = parseFloat(s.split(/\s+/)[1]);
                     if (Number.isFinite(up) && up > 0)
-                        root.uptimeText = root._formatUptime(up);
+                        pollProc.uptimeFound = up;
                 } else if (s.startsWith("DISK ")) {
                     const p = s.split(/\s+/);
                     if (p.length >= 4) {
                         const used = parseFloat(p[1]) || 0;
                         const total = parseFloat(p[2]) || 0;
-                        root.diskUsedGb = used / 1073741824.0;
-                        root.diskTotalGb = total / 1073741824.0;
+                        pollProc.diskUsedFound = used;
+                        pollProc.diskTotalFound = total;
                         const parsedPct = parseInt(p[3], 10);
-                        root.diskPercent = Number.isFinite(parsedPct)
+                        pollProc.diskPctFound = Number.isFinite(parsedPct)
                             ? parsedPct
                             : (total > 0 ? Math.round((used / total) * 100) : 0);
                     }
@@ -220,6 +256,30 @@ Singleton {
         onExited: exitCode => {
             if (exitCode !== 0)
                 return;
+
+            if (cpuTotalFound > 0) {
+                if (root._prevTotal > 0 && cpuTotalFound > root._prevTotal) {
+                    const dTotal = cpuTotalFound - root._prevTotal;
+                    const dIdle = cpuIdleFound - root._prevIdle;
+                    const pct = Math.round(((dTotal - dIdle) / dTotal) * 100);
+                    root.cpuPercent = Math.max(0, Math.min(100, pct));
+                    root.cpuHistory = root._pushHistory(root.cpuHistory, root.cpuPercent);
+                }
+                root._prevTotal = cpuTotalFound;
+                root._prevIdle = cpuIdleFound;
+            }
+
+            if (loadAvgFound !== "")
+                root.loadAvgText = loadAvgFound;
+
+            if (uptimeFound > 0)
+                root.uptimeText = root._formatUptime(uptimeFound);
+
+            if (diskTotalFound > 0) {
+                root.diskUsedGb = diskUsedFound / 1073741824.0;
+                root.diskTotalGb = diskTotalFound / 1073741824.0;
+                root.diskPercent = Math.max(0, Math.min(100, diskPctFound));
+            }
 
             if (memTotalKb > 0) {
                 const usedKb = Math.max(0, memTotalKb - memAvailKb);

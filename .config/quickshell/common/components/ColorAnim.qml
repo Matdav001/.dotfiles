@@ -8,8 +8,6 @@ ColorAnimation {
     property string speed: "short" // "short" | "medium" | "long"
 
     duration: {
-        if (!Theme.motion.enabled)
-            return 0;
         switch (root.speed) {
         case "long":   return Theme.motion.durationLong;
         case "medium": return Theme.motion.durationMedium;

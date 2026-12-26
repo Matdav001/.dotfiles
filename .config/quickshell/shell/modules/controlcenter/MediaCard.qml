@@ -8,6 +8,7 @@ import "../../services"
 ExpressiveSurface {
     id: root
 
+    property bool cardActive: true
     readonly property MprisPlayer player: ShellState.activeMediaPlayer
 
     visible: root.player !== null
@@ -22,10 +23,10 @@ ExpressiveSurface {
     MediaWaveBackground {
         anchors.fill: parent
         artUrl: (root.player && root.player.trackArtUrl) ? root.player.trackArtUrl : ""
-        playing: ShellState.controlCenterOpen && root.player !== null && root.player.isPlaying
+        playing: root.cardActive && root.player !== null && root.player.isPlaying
         audioLevel: AudioService.audioLevel
         cornerRadius: root.radius
-        active: ShellState.controlCenterOpen
+        active: root.cardActive
         waveCycles: 1.3
         amplitudeScale: 0.45
     }
@@ -48,8 +49,9 @@ ExpressiveSurface {
                 id: artImage
                 anchors.fill: parent
                 source: (root.player && root.player.trackArtUrl) ? root.player.trackArtUrl : ""
+                sourceSize: Qt.size(128, 128)
                 radius: parent.radius
-                visible: status === Image.Ready
+                visible: artImage.status === Image.Ready
             }
 
             MaterialSymbol {
@@ -68,16 +70,16 @@ ExpressiveSurface {
             Layout.alignment: Qt.AlignVCenter
             spacing: 2
 
-                Text {
-                    Layout.fillWidth: true
-                    text: (root.player && root.player.identity) ? root.player.identity : "Media"
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    color: Theme.color.primary
-                    font.family: Theme.typography.labelSmall.family
-                    font.pixelSize: Theme.typography.labelSmall.size
-                    font.weight: Font.Bold
-                }
+            Text {
+                Layout.fillWidth: true
+                text: (root.player && root.player.identity) ? root.player.identity : "Media"
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: Theme.color.primary
+                font.family: Theme.typography.labelSmall.family
+                font.pixelSize: Theme.typography.labelSmall.size
+                font.weight: Font.Bold
+            }
 
             Text {
                 Layout.fillWidth: true
@@ -112,7 +114,7 @@ ExpressiveSurface {
                 iconSize: 20
                 icon: "skip_previous"
                 variant: "standard"
-                disabled: !root.player || !root.player.canGoPrevious
+                disabled: !root.player || !root.player.canControl || !root.player.canGoPrevious
                 onClicked: {
                     if (root.player)
                         root.player.previous();
@@ -126,7 +128,7 @@ ExpressiveSurface {
                 icon: (root.player && root.player.isPlaying) ? "pause" : "play_arrow"
                 active: root.player !== null && root.player.isPlaying
                 variant: "filled"
-                disabled: !root.player || !root.player.canTogglePlaying
+                disabled: !root.player || !root.player.canControl || !root.player.canTogglePlaying
                 onClicked: {
                     if (root.player)
                         root.player.togglePlaying();
@@ -139,7 +141,7 @@ ExpressiveSurface {
                 iconSize: 20
                 icon: "skip_next"
                 variant: "standard"
-                disabled: !root.player || !root.player.canGoNext
+                disabled: !root.player || !root.player.canControl || !root.player.canGoNext
                 onClicked: {
                     if (root.player)
                         root.player.next();

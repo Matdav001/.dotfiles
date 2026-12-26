@@ -12,7 +12,8 @@ Singleton {
     readonly property int percentage: Math.round(root.brightness * 100)
 
     property int _pendingPct: -1
-    property bool _probed: false
+    property string _device: ""
+    property int _writeSeq: 0
 
     readonly property string brightnessIcon: {
         if (root.percentage < 30)
@@ -22,21 +23,46 @@ Singleton {
         return "brightness_high";
     }
 
-    Component.onCompleted: queryProc.running = true
+    Component.onCompleted: refresh()
+
+    Connections {
+        target: ShellState
+        function onControlCenterOpenChanged() {
+            if (ShellState.controlCenterOpen)
+                root.refresh();
+        }
+    }
+
+    function refresh() {
+        if (!queryProc.running && !setProc.running && root._pendingPct < 0)
+            queryProc.running = true;
+    }
 
     function _applyPct(pct) {
         if (setProc.running) {
             root._pendingPct = pct;
             return;
         }
-        setProc.command = ["brightnessctl", "-c", "backlight", "-q", "set", pct + "%"];
+        const args = ["brightnessctl"];
+        if (root._device !== "") {
+            args.push("-d");
+            args.push(root._device);
+        } else {
+            args.push("-c");
+            args.push("backlight");
+        }
+        args.push("-q");
+        args.push("set");
+        args.push(pct + "%");
+        setProc.command = args;
         setProc.running = true;
     }
 
     function setBrightness(newValue, triggerOsd = true) {
-        if (!root.available)
+        if (!root.available || !Number.isFinite(newValue))
             return;
-        const clamped = Math.max(0.05, Math.min(1.0, Math.round(newValue * 20) / 20));
+        const clamped = Math.max(0.05, Math.min(1.0, Math.round(newValue * 100) / 100));
+        root._writeSeq += 1;
         root.brightness = clamped;
         const pct = Math.round(clamped * 100);
         root._applyPct(pct);
@@ -53,16 +79,25 @@ Singleton {
     }
 
     function adjustBrightness(delta, triggerOsd = true) {
-        setBrightness(root.brightness + delta, triggerOsd);
+        if (!Number.isFinite(delta))
+            return;
+        const snapped = Math.round((root.brightness + delta) * 20) / 20;
+        setBrightness(snapped, triggerOsd);
     }
 
     Process {
         id: queryProc
-        command: ["sh", "-c", "command -v brightnessctl >/dev/null 2>&1 && brightnessctl -c backlight -m 2>/dev/null || true"]
+        command: ["brightnessctl", "-c", "backlight", "-m"]
         property bool foundBacklight: false
-        onStarted: foundBacklight = false
+        property int startSeq: 0
+        onStarted: {
+            foundBacklight = false;
+            startSeq = root._writeSeq;
+        }
         stdout: SplitParser {
             onRead: line => {
+                if (queryProc.foundBacklight)
+                    return;
                 // Format: device,class,current,percentage%,max
                 const parts = line.trim().split(",");
                 if (parts.length >= 4 && parts[1] === "backlight") {
@@ -70,38 +105,37 @@ Singleton {
                     const pct = parseFloat(pctStr);
                     if (Number.isFinite(pct)) {
                         queryProc.foundBacklight = true;
+                        root._device = parts[0];
                         root.available = true;
-                        if (!setProc.running && root._pendingPct < 0)
+                        if (queryProc.startSeq === root._writeSeq && !setProc.running && root._pendingPct < 0)
                             root.brightness = Math.max(0.0, Math.min(1.0, pct / 100.0));
                     }
                 }
             }
         }
-        onExited: {
-            root._probed = true;
-            if (!foundBacklight)
+        onExited: code => {
+            if (code !== 0 || !foundBacklight)
                 root.available = false;
         }
     }
 
     Process {
         id: setProc
-        onExited: {
+        onExited: code => {
             if (root._pendingPct >= 0) {
                 const next = root._pendingPct;
                 root._pendingPct = -1;
                 root._applyPct(next);
+            } else if (code !== 0) {
+                root.refresh();
             }
         }
     }
 
     Timer {
         interval: 15000
-        running: root.available
+        running: root.available && ShellState.controlCenterOpen
         repeat: true
-        onTriggered: {
-            if (!queryProc.running && !setProc.running && root._pendingPct < 0)
-                queryProc.running = true;
-        }
+        onTriggered: root.refresh()
     }
 }

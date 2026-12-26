@@ -9,12 +9,100 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 340
     readonly property string anchorSection: ConfigService.moduleSection("status") || "right"
     readonly property real anchorX: ShellState.barMenuAnchorX
 
     implicitHeight: audioMenuCol.implicitHeight + Theme.spacing.md * 2
+
+    // Single tracker for all PipeWire nodes (avoids 3x redundant Repeater/Tracker overhead)
+    PwObjectTracker {
+        objects: Pipewire.nodes ? Pipewire.nodes.values : []
+    }
+
+    readonly property var outputSinks: {
+        const list = Pipewire.nodes ? Pipewire.nodes.values : [];
+        const out = [];
+        for (let i = 0; i < list.length; ++i) {
+            const n = list[i];
+            if (n && n.isSink && !n.isStream && n.audio !== null)
+                out.push(n);
+        }
+        return out;
+    }
+
+    readonly property var inputSources: {
+        const list = Pipewire.nodes ? Pipewire.nodes.values : [];
+        const out = [];
+        for (let i = 0; i < list.length; ++i) {
+            const n = list[i];
+            if (n && !n.isSink && !n.isStream && n.audio !== null)
+                out.push(n);
+        }
+        return out;
+    }
+
+    readonly property var appStreams: {
+        const list = Pipewire.nodes ? Pipewire.nodes.values : [];
+        const out = [];
+        for (let i = 0; i < list.length; ++i) {
+            const n = list[i];
+            if (n && n.isStream && n.audio !== null)
+                out.push(n);
+        }
+        return out;
+    }
+
+    component AudioDeviceRow: ExpressiveSurface {
+        id: devRow
+        required property PwNode node
+        required property bool isDefault
+        required property string deviceIcon
+        signal selected(PwNode targetNode)
+
+        Layout.fillWidth: true
+        implicitHeight: 36
+        interactive: true
+        active: devRow.isDefault
+        baseRadius: Theme.shape.medium
+        activeRadius: Theme.shape.medium
+        surfaceColor: devRow.isDefault ? Theme.color.secondaryContainer : "transparent"
+        stateColor: devRow.isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+
+        onClicked: devRow.selected(devRow.node)
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.spacing.sm
+            anchors.rightMargin: Theme.spacing.sm
+            spacing: Theme.spacing.sm
+
+            MaterialSymbol {
+                icon: devRow.deviceIcon
+                iconSize: 16
+                fill: devRow.isDefault ? 1.0 : 0.0
+                color: devRow.isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
+            }
+
+            Text {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: devRow.node ? (devRow.node.description || devRow.node.name) : ""
+                color: devRow.isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                font.family: Theme.typography.labelLarge.family
+                font.pixelSize: Theme.typography.labelLarge.size
+                font.weight: devRow.isDefault ? Font.Bold : Font.Medium
+            }
+
+            MaterialSymbol {
+                visible: devRow.isDefault
+                icon: "check"
+                iconSize: 16
+                color: Theme.color.onSecondaryContainer
+            }
+        }
+    }
 
     ColumnLayout {
         id: audioMenuCol
@@ -79,15 +167,17 @@ Item {
                 sizeSpec: "xs"
                 variant: AudioService.muted ? "filled" : "tonal"
                 active: AudioService.muted
+                disabled: !AudioService.ready
                 icon: AudioService.volumeIcon
                 containerColorOverride: AudioService.muted ? Theme.color.error : "transparent"
-                contentColorOverride: AudioService.muted ? Theme.color.onError : Theme.color.onSecondaryContainer
+                contentColorOverride: AudioService.muted ? Theme.color.onError : "transparent"
                 onClicked: AudioService.toggleMute(false)
             }
 
             ExpressiveSlider {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
+                enabled: AudioService.ready
                 value: AudioService.muted ? 0.0 : AudioService.volume
                 onMoved: newVal => AudioService.setVolume(newVal, false)
             }
@@ -119,7 +209,7 @@ Item {
                 active: AudioService.micMuted
                 icon: AudioService.micIcon
                 containerColorOverride: AudioService.micMuted ? Theme.color.error : "transparent"
-                contentColorOverride: AudioService.micMuted ? Theme.color.onError : Theme.color.onSecondaryContainer
+                contentColorOverride: AudioService.micMuted ? Theme.color.onError : "transparent"
                 onClicked: AudioService.toggleMicMute()
             }
 
@@ -144,6 +234,7 @@ Item {
 
         // Output Devices
         Text {
+            visible: root.outputSinks.length > 0
             Layout.leftMargin: Theme.spacing.xs
             Layout.topMargin: Theme.spacing.xxs
             text: "Output Device"
@@ -154,64 +245,20 @@ Item {
         }
 
         ColumnLayout {
+            visible: root.outputSinks.length > 0
             Layout.fillWidth: true
             spacing: Theme.spacing.xs
 
             Repeater {
-                model: Pipewire.nodes
+                model: root.outputSinks
 
-                delegate: ExpressiveSurface {
-                    id: audioSinkDelegate
+                delegate: AudioDeviceRow {
                     required property PwNode modelData
-
-                    PwObjectTracker {
-                        objects: audioSinkDelegate.modelData ? [audioSinkDelegate.modelData] : []
-                    }
-
-                    readonly property bool isOutputSink: modelData && modelData.isSink && !modelData.isStream && modelData.audio !== null
-                    readonly property bool isDefault: AudioService.sink === modelData
-
-                    visible: isOutputSink
-                    Layout.fillWidth: true
-                    implicitHeight: isOutputSink ? 36 : 0
-                    interactive: true
-                    active: isDefault
-                    baseRadius: Theme.shape.medium
-                    activeRadius: Theme.shape.medium
-                    surfaceColor: isDefault ? Theme.color.secondaryContainer : "transparent"
-                    stateColor: isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurface
-
-                    onClicked: Pipewire.preferredDefaultAudioSink = audioSinkDelegate.modelData
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: Theme.spacing.sm
-                        anchors.rightMargin: Theme.spacing.sm
-                        spacing: Theme.spacing.sm
-
-                        MaterialSymbol {
-                            icon: "volume_up"
-                            iconSize: 16
-                            fill: audioSinkDelegate.isDefault ? 1.0 : 0.0
-                            color: audioSinkDelegate.isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            text: audioSinkDelegate.modelData ? (audioSinkDelegate.modelData.description || audioSinkDelegate.modelData.name) : ""
-                            color: audioSinkDelegate.isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurface
-                            font.family: Theme.typography.labelLarge.family
-                            font.pixelSize: Theme.typography.labelLarge.size
-                            font.weight: audioSinkDelegate.isDefault ? Font.Bold : Font.Medium
-                        }
-
-                        MaterialSymbol {
-                            visible: audioSinkDelegate.isDefault
-                            icon: "check"
-                            iconSize: 16
-                            color: Theme.color.onSecondaryContainer
-                        }
+                    node: modelData
+                    isDefault: AudioService.sink === modelData
+                    deviceIcon: "volume_up"
+                    onSelected: targetNode => {
+                        Pipewire.preferredDefaultAudioSink = targetNode;
                     }
                 }
             }
@@ -219,7 +266,7 @@ Item {
 
         // Input Devices
         Text {
-            visible: AudioService.source !== null
+            visible: root.inputSources.length > 0
             Layout.leftMargin: Theme.spacing.xs
             Layout.topMargin: Theme.spacing.xxs
             text: "Input Device"
@@ -230,65 +277,20 @@ Item {
         }
 
         ColumnLayout {
-            visible: AudioService.source !== null
+            visible: root.inputSources.length > 0
             Layout.fillWidth: true
             spacing: Theme.spacing.xs
 
             Repeater {
-                model: Pipewire.nodes
+                model: root.inputSources
 
-                delegate: ExpressiveSurface {
-                    id: audioSourceDelegate
+                delegate: AudioDeviceRow {
                     required property PwNode modelData
-
-                    PwObjectTracker {
-                        objects: audioSourceDelegate.modelData ? [audioSourceDelegate.modelData] : []
-                    }
-
-                    readonly property bool isInputSource: modelData && !modelData.isSink && !modelData.isStream && modelData.audio !== null
-                    readonly property bool isDefault: AudioService.source === modelData
-
-                    visible: isInputSource
-                    Layout.fillWidth: true
-                    implicitHeight: isInputSource ? 36 : 0
-                    interactive: true
-                    active: isDefault
-                    baseRadius: Theme.shape.medium
-                    activeRadius: Theme.shape.medium
-                    surfaceColor: isDefault ? Theme.color.secondaryContainer : "transparent"
-                    stateColor: isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurface
-
-                    onClicked: Pipewire.preferredDefaultAudioSource = audioSourceDelegate.modelData
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: Theme.spacing.sm
-                        anchors.rightMargin: Theme.spacing.sm
-                        spacing: Theme.spacing.sm
-
-                        MaterialSymbol {
-                            icon: "mic"
-                            iconSize: 16
-                            fill: audioSourceDelegate.isDefault ? 1.0 : 0.0
-                            color: audioSourceDelegate.isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            text: audioSourceDelegate.modelData ? (audioSourceDelegate.modelData.description || audioSourceDelegate.modelData.name) : ""
-                            color: audioSourceDelegate.isDefault ? Theme.color.onSecondaryContainer : Theme.color.onSurface
-                            font.family: Theme.typography.labelLarge.family
-                            font.pixelSize: Theme.typography.labelLarge.size
-                            font.weight: audioSourceDelegate.isDefault ? Font.Bold : Font.Medium
-                        }
-
-                        MaterialSymbol {
-                            visible: audioSourceDelegate.isDefault
-                            icon: "check"
-                            iconSize: 16
-                            color: Theme.color.onSecondaryContainer
-                        }
+                    node: modelData
+                    isDefault: AudioService.source === modelData
+                    deviceIcon: "mic"
+                    onSelected: targetNode => {
+                        Pipewire.preferredDefaultAudioSource = targetNode;
                     }
                 }
             }
@@ -299,15 +301,7 @@ Item {
             id: appStreamsSection
             Layout.fillWidth: true
             spacing: Theme.spacing.xs
-            visible: {
-                let count = 0;
-                for (let i = 0; i < appStreamRepeater.count; ++i) {
-                    const it = appStreamRepeater.itemAt(i);
-                    if (it && it.visible)
-                        count++;
-                }
-                return count > 0;
-            }
+            visible: root.appStreams.length > 0
 
             Text {
                 Layout.leftMargin: Theme.spacing.xs
@@ -320,33 +314,31 @@ Item {
             }
 
             Repeater {
-                id: appStreamRepeater
-                model: Pipewire.nodes
+                model: root.appStreams
 
                 delegate: ExpressiveSurface {
                     id: streamDelegate
                     required property PwNode modelData
 
-                    PwObjectTracker {
-                        objects: streamDelegate.modelData ? [streamDelegate.modelData] : []
-                    }
-
-                    readonly property bool isAppStream: modelData && modelData.isStream && modelData.audio !== null
                     readonly property string appLabel: {
-                        if (!modelData)
+                        if (!streamDelegate.modelData)
                             return "";
-                        if (modelData.properties && modelData.properties["application.name"])
-                            return modelData.properties["application.name"];
-                        return modelData.description || modelData.name || "App";
+                        if (streamDelegate.modelData.properties && streamDelegate.modelData.properties["application.name"])
+                            return streamDelegate.modelData.properties["application.name"];
+                        return streamDelegate.modelData.description || streamDelegate.modelData.name || "App";
                     }
-                    readonly property real streamVol: (modelData && modelData.audio)
-                        ? Math.max(0.0, Math.min(1.0, modelData.audio.volume))
-                        : 0.0
-                    readonly property bool streamMuted: (modelData && modelData.audio) ? modelData.audio.muted : false
+                    readonly property real streamVol: {
+                        const v = (streamDelegate.modelData && streamDelegate.modelData.audio)
+                            ? streamDelegate.modelData.audio.volume
+                            : 0.0;
+                        return Number.isFinite(v) ? Math.max(0.0, Math.min(1.0, v)) : 0.0;
+                    }
+                    readonly property bool streamMuted: (streamDelegate.modelData && streamDelegate.modelData.audio)
+                        ? streamDelegate.modelData.audio.muted
+                        : false
 
-                    visible: isAppStream
                     Layout.fillWidth: true
-                    implicitHeight: isAppStream ? 54 : 0
+                    implicitHeight: 54
                     baseRadius: Theme.shape.large
                     surfaceColor: Theme.color.surfaceContainerLow
 
@@ -393,7 +385,7 @@ Item {
                                 active: streamDelegate.streamMuted
                                 icon: streamDelegate.streamMuted ? "volume_off" : "volume_up"
                                 containerColorOverride: streamDelegate.streamMuted ? Theme.color.error : "transparent"
-                                contentColorOverride: streamDelegate.streamMuted ? Theme.color.onError : Theme.color.onSurfaceVariant
+                                contentColorOverride: streamDelegate.streamMuted ? Theme.color.onError : "transparent"
                                 onClicked: {
                                     if (streamDelegate.modelData && streamDelegate.modelData.audio)
                                         streamDelegate.modelData.audio.muted = !streamDelegate.modelData.audio.muted;
@@ -406,7 +398,7 @@ Item {
                                 handleHeight: 18
                                 value: streamDelegate.streamMuted ? 0.0 : streamDelegate.streamVol
                                 onMoved: newVal => {
-                                    if (streamDelegate.modelData && streamDelegate.modelData.audio) {
+                                    if (streamDelegate.modelData && streamDelegate.modelData.audio && Number.isFinite(newVal)) {
                                         if (streamDelegate.modelData.audio.muted && newVal > 0)
                                             streamDelegate.modelData.audio.muted = false;
                                         streamDelegate.modelData.audio.volume = Math.max(0.0, Math.min(1.0, newVal));

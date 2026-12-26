@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import "../../common"
 import "../../common/components"
 import "../../services"
@@ -11,58 +10,24 @@ import "."
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 392
     readonly property string anchorSection: ConfigService.moduleSection("menuButton") || ConfigService.moduleSection("status") || "right"
-    readonly property real anchorX: ShellState.statusPillCenterX
+    readonly property real anchorX: ShellState.menuButtonCenterX
 
     implicitHeight: mainColumn.implicitHeight + Theme.spacing.lg * 2
 
     property bool powerViewOpen: false
     property string pendingPowerAction: ""
 
-    Component.onCompleted: {
-        if (root.isOpen && !nightLightCheckProc.running)
-            nightLightCheckProc.running = true;
-    }
-
     onIsOpenChanged: {
         if (root.isOpen) {
-            if (!nightLightCheckProc.running)
-                nightLightCheckProc.running = true;
+            SystemActionsService.refreshNightLight();
         } else {
             root.powerViewOpen = false;
             root.pendingPowerAction = "";
             confirmResetTimer.stop();
         }
-    }
-
-    Process {
-        id: nightLightCheckProc
-        command: ["sh", "-c", "pgrep -x hyprsunset >/dev/null 2>&1 && echo 1 || echo 0"]
-        stdout: SplitParser {
-            onRead: line => {
-                ShellState.nightLightEnabled = line.trim() === "1";
-            }
-        }
-    }
-
-    Process {
-        id: nightLightToggleProc
-    }
-
-    function toggleNightLight() {
-        if (nightLightToggleProc.running)
-            return;
-        const next = !ShellState.nightLightEnabled;
-        ShellState.nightLightEnabled = next;
-        nightLightToggleProc.command = [
-            "sh", "-c",
-            next
-                ? "pkill -x hyprsunset; nohup hyprsunset -t 4500 >/dev/null 2>&1 &"
-                : "pkill -x hyprsunset"
-        ];
-        nightLightToggleProc.running = true;
     }
 
     Timer {
@@ -72,7 +37,8 @@ Item {
         onTriggered: root.pendingPowerAction = ""
     }
 
-    function triggerPowerAction(actionId, cmd, requireConfirm) {
+    function triggerPowerAction(actionId) {
+        const requireConfirm = actionId !== "lock";
         if (requireConfirm && root.pendingPowerAction !== actionId) {
             root.pendingPowerAction = actionId;
             confirmResetTimer.restart();
@@ -81,7 +47,7 @@ Item {
         root.pendingPowerAction = "";
         confirmResetTimer.stop();
         ShellState.closeAllPopups();
-        Quickshell.execDetached(cmd);
+        SystemActionsService.executePowerAction(actionId);
     }
 
     ColumnLayout {
@@ -92,149 +58,148 @@ Item {
         anchors.margins: Theme.spacing.lg
         spacing: Theme.spacing.md
 
-            // 1. Header Bar: User / Battery Summary + Theme Mode & Close Action
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.spacing.sm
+        // 1. Header Bar: User / Battery Summary + Actions
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacing.sm
 
-                Rectangle {
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 38
-                    implicitHeight: 38
-                    radius: Theme.shape.full
-                    color: Theme.color.primaryContainer
+            Rectangle {
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: 38
+                implicitHeight: 38
+                radius: Theme.shape.full
+                color: Theme.color.primaryContainer
 
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        icon: "person"
-                        iconSize: 20
-                        fill: 1.0
-                        color: Theme.color.onPrimaryContainer
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: 1
-
-                    Text {
-                        text: {
-                            const u = Quickshell.env("USER") || "Session";
-                            return u.charAt(0).toUpperCase() + u.slice(1);
-                        }
-                        color: Theme.color.onSurface
-                        font.family: Theme.typography.titleSmall.family
-                        font.pixelSize: Theme.typography.titleSmall.size
-                        font.weight: Font.Bold
-                    }
-
-                    Text {
-                        visible: BatteryService.available
-                        text: BatteryService.percentage + "% • " + BatteryService.timeRemainingText
-                        color: Theme.color.onSurfaceVariant
-                        font.family: Theme.typography.labelSmall.family
-                        font.pixelSize: Theme.typography.labelSmall.size
-                        font.features: Theme.typography.tabularNums
-                    }
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: Theme.spacing.md
-                }
-
-                // Open Shell Settings Window
-                ExpressiveIconButton {
-                    Layout.alignment: Qt.AlignVCenter
-                    size: 36
-                    iconSize: 19
-                    icon: "tune"
-                    variant: "tonal"
-                    onClicked: {
-                        ShellState.closeAllPopups();
-                        ShellState.settingsOpen = true;
-                    }
-                }
-
-                // Lock Screen
-                ExpressiveIconButton {
-                    Layout.alignment: Qt.AlignVCenter
-                    size: 36
-                    iconSize: 19
-                    icon: "lock"
-                    variant: "tonal"
-                    onClicked: root.triggerPowerAction("lock", ["loginctl", "lock-session"], false)
-                }
-
-                // Session & Power Menu
-                ExpressiveIconButton {
-                    id: ccPowerBtn
-                    Layout.alignment: Qt.AlignVCenter
-                    size: 36
-                    iconSize: 19
-                    icon: "power_settings_new"
-                    variant: "tonal"
-                    active: root.powerViewOpen
-                    contentColorOverride: root.powerViewOpen ? Theme.color.onSecondaryContainer : Theme.color.error
-                    onClicked: {
-                        root.powerViewOpen = !root.powerViewOpen;
-                        if (!root.powerViewOpen) {
-                            root.pendingPowerAction = "";
-                            confirmResetTimer.stop();
-                        }
-                    }
-                }
-
-                ExpressiveIconButton {
-                    Layout.alignment: Qt.AlignVCenter
-                    size: 36
-                    iconSize: 19
-                    icon: "close"
-                    variant: "filled"
-                    onClicked: ShellState.closeAllPopups()
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    icon: "person"
+                    iconSize: 20
+                    fill: 1.0
+                    color: Theme.color.onPrimaryContainer
                 }
             }
 
-            // Main Control Center content
             ColumnLayout {
-                visible: !root.powerViewOpen
-                Layout.fillWidth: true
-                spacing: Theme.spacing.md
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 1
 
-                // Quick Desktop Launchers (Apps, Clipboard, Capture & Tools)
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.spacing.xs
-
-                    ExpressiveButton {
-                        Layout.fillWidth: true
-                        sizeSpec: "xs"
-                        variant: "tonal"
-                        icon: "apps"
-                        text: "Apps"
-                        onClicked: ShellState.toggleLauncher(ShellState.activeMenuScreen)
+                Text {
+                    text: {
+                        const u = Quickshell.env("USER") || "Session";
+                        return u.charAt(0).toUpperCase() + u.slice(1);
                     }
-
-                    ExpressiveButton {
-                        Layout.fillWidth: true
-                        sizeSpec: "xs"
-                        variant: "tonal"
-                        icon: "content_paste"
-                        text: "Clipboard"
-                        onClicked: ShellState.toggleBarMenu("clipboard", ShellState.statusPillCenterX, ShellState.activeMenuScreen)
-                    }
-
-                    ExpressiveButton {
-                        Layout.fillWidth: true
-                        sizeSpec: "xs"
-                        variant: "tonal"
-                        icon: "screenshot"
-                        text: "Tools"
-                        onClicked: ShellState.toggleBarMenu("tools", ShellState.statusPillCenterX, ShellState.activeMenuScreen)
-                    }
+                    color: Theme.color.onSurface
+                    font.family: Theme.typography.titleSmall.family
+                    font.pixelSize: Theme.typography.titleSmall.size
+                    font.weight: Font.Bold
                 }
 
-                // 2. Expressive Quick Settings 2x3 Grid
+                Text {
+                    visible: BatteryService.available
+                    text: BatteryService.percentage + "% • " + BatteryService.timeRemainingText
+                    color: Theme.color.onSurfaceVariant
+                    font.family: Theme.typography.labelSmall.family
+                    font.pixelSize: Theme.typography.labelSmall.size
+                    font.features: Theme.typography.tabularNums
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.minimumWidth: Theme.spacing.md
+            }
+
+            // Open Shell Settings Window
+            ExpressiveIconButton {
+                Layout.alignment: Qt.AlignVCenter
+                size: 36
+                iconSize: 19
+                icon: "tune"
+                variant: "tonal"
+                onClicked: {
+                    ShellState.closeAllPopups();
+                    ShellState.settingsOpen = true;
+                }
+            }
+
+            // Lock Screen
+            ExpressiveIconButton {
+                Layout.alignment: Qt.AlignVCenter
+                size: 36
+                iconSize: 19
+                icon: "lock"
+                variant: "tonal"
+                onClicked: root.triggerPowerAction("lock")
+            }
+
+            // Session & Power Menu
+            ExpressiveIconButton {
+                Layout.alignment: Qt.AlignVCenter
+                size: 36
+                iconSize: 19
+                icon: "power_settings_new"
+                variant: "tonal"
+                active: root.powerViewOpen
+                contentColorOverride: root.powerViewOpen ? Theme.color.onSecondaryContainer : Theme.color.error
+                onClicked: {
+                    root.powerViewOpen = !root.powerViewOpen;
+                    if (!root.powerViewOpen) {
+                        root.pendingPowerAction = "";
+                        confirmResetTimer.stop();
+                    }
+                }
+            }
+
+            ExpressiveIconButton {
+                Layout.alignment: Qt.AlignVCenter
+                size: 36
+                iconSize: 19
+                icon: "close"
+                variant: "filled"
+                onClicked: ShellState.closeAllPopups()
+            }
+        }
+
+        // Main Control Center content
+        ColumnLayout {
+            visible: !root.powerViewOpen
+            Layout.fillWidth: true
+            spacing: Theme.spacing.md
+
+            // Quick Desktop Launchers (Apps, Clipboard, Capture & Tools)
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacing.xs
+
+                ExpressiveButton {
+                    Layout.fillWidth: true
+                    sizeSpec: "xs"
+                    variant: "tonal"
+                    icon: "apps"
+                    text: "Apps"
+                    onClicked: ShellState.toggleLauncher(ShellState.activeMenuScreen)
+                }
+
+                ExpressiveButton {
+                    Layout.fillWidth: true
+                    sizeSpec: "xs"
+                    variant: "tonal"
+                    icon: "content_paste"
+                    text: "Clipboard"
+                    onClicked: ShellState.toggleBarMenu("clipboard", ShellState.menuButtonCenterX, ShellState.activeMenuScreen)
+                }
+
+                ExpressiveButton {
+                    Layout.fillWidth: true
+                    sizeSpec: "xs"
+                    variant: "tonal"
+                    icon: "screenshot"
+                    text: "Tools"
+                    onClicked: ShellState.toggleBarMenu("tools", ShellState.menuButtonCenterX, ShellState.activeMenuScreen)
+                }
+            }
+
+            // 2. Expressive Quick Settings 2x3 Grid
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
@@ -254,10 +219,13 @@ Item {
                 QuickTile {
                     icon: NetworkBluetooth.bluetoothIcon
                     title: "Bluetooth"
-                    subtitle: NetworkBluetooth.btEnabled
-                        ? (NetworkBluetooth.btConnectedCount > 0 ? (NetworkBluetooth.btConnectedCount + " connected") : "On")
-                        : "Off"
+                    subtitle: !NetworkBluetooth.btAvailable
+                        ? "Unavailable"
+                        : (NetworkBluetooth.btEnabled
+                            ? (NetworkBluetooth.btConnectedCount > 0 ? (NetworkBluetooth.btConnectedCount + " connected") : "On")
+                            : "Off")
                     active: NetworkBluetooth.btEnabled
+                    disabled: !NetworkBluetooth.btAvailable || NetworkBluetooth.btBusy || NetworkBluetooth.btBlocked
                     onClicked: NetworkBluetooth.toggleBluetooth()
                 }
 
@@ -272,9 +240,9 @@ Item {
                 QuickTile {
                     icon: "bedtime"
                     title: "Blue Light"
-                    subtitle: ShellState.nightLightEnabled ? "On (4500K)" : "Off"
-                    active: ShellState.nightLightEnabled
-                    onClicked: root.toggleNightLight()
+                    subtitle: SystemActionsService.nightLightEnabled ? ("On (" + SystemActionsService.nightLightTemp + "K)") : "Off"
+                    active: SystemActionsService.nightLightEnabled
+                    onClicked: SystemActionsService.toggleNightLight()
                 }
 
                 QuickTile {
@@ -288,8 +256,9 @@ Item {
                 QuickTile {
                     icon: BatteryService.powerProfileIcon
                     title: "Power Mode"
-                    subtitle: BatteryService.powerProfileName
-                    active: BatteryService.powerProfileName !== "Balanced"
+                    subtitle: BatteryService.powerProfilesAvailable ? BatteryService.powerProfileName : "Unavailable"
+                    active: BatteryService.powerProfilesAvailable && BatteryService.powerProfileName !== "Balanced"
+                    disabled: !BatteryService.powerProfilesAvailable
                     onClicked: BatteryService.cyclePowerProfile()
                 }
             }
@@ -298,7 +267,9 @@ Item {
             VolumeBrightness {}
 
             // 4. MPRIS Media Player Card
-            MediaCard {}
+            MediaCard {
+                cardActive: root.isOpen
+            }
 
             // 5. Notification Center Section
             RowLayout {
@@ -455,7 +426,7 @@ Item {
                     required property int urgency
                     required property string timestamp
 
-                    width: notifHistoryList.width
+                    width: ListView.view ? ListView.view.width : 0
                     height: historyCard.implicitHeight
 
                     NotificationCard {
@@ -474,127 +445,122 @@ Item {
                     }
                 }
             }
-            }
+        }
 
-            // Session & Power view (replaces main content in-place)
-            ColumnLayout {
-                visible: root.powerViewOpen
+        // Session & Power view (replaces main content in-place)
+        ColumnLayout {
+            visible: root.powerViewOpen
+            Layout.fillWidth: true
+            spacing: Theme.spacing.xs
+
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: Theme.spacing.xs
+                Layout.bottomMargin: Theme.spacing.xs
+                spacing: Theme.spacing.sm
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: Theme.spacing.xs
-                    spacing: Theme.spacing.sm
-
-                    ExpressiveIconButton {
-                        size: 30
-                        iconSize: 17
-                        sizeSpec: "xs"
-                        variant: "tonal"
-                        icon: "chevron_left"
-                        onClicked: {
-                            root.powerViewOpen = false;
-                            root.pendingPowerAction = "";
-                            confirmResetTimer.stop();
-                        }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Session & Power"
-                        color: Theme.color.onSurface
-                        font.family: Theme.typography.titleSmall.family
-                        font.pixelSize: Theme.typography.titleSmall.size
-                        font.weight: Font.Bold
+                ExpressiveIconButton {
+                    size: 30
+                    iconSize: 17
+                    sizeSpec: "xs"
+                    variant: "tonal"
+                    icon: "chevron_left"
+                    onClicked: {
+                        root.powerViewOpen = false;
+                        root.pendingPowerAction = "";
+                        confirmResetTimer.stop();
                     }
                 }
 
-                GridLayout {
+                Text {
                     Layout.fillWidth: true
-                    columns: 2
-                    rowSpacing: Theme.spacing.sm
-                    columnSpacing: Theme.spacing.sm
+                    text: "Session & Power"
+                    color: Theme.color.onSurface
+                    font.family: Theme.typography.titleSmall.family
+                    font.pixelSize: Theme.typography.titleSmall.size
+                    font.weight: Font.Bold
+                }
+            }
 
-                    Repeater {
-                        model: [
-                            { id: "suspend", label: "Suspend", icon: "bedtime", cmd: ["systemctl", "suspend"], confirm: true, danger: false },
-                            { id: "logout", label: "Log Out", icon: "logout", cmd: ["hyprctl", "dispatch", "hl.dsp.exit()"], confirm: true, danger: false },
-                            { id: "reboot", label: "Reboot", icon: "restart_alt", cmd: ["systemctl", "reboot"], confirm: true, danger: true },
-                            { id: "poweroff", label: "Power Off", icon: "power_settings_new", cmd: ["systemctl", "poweroff"], confirm: true, danger: true }
-                        ]
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                rowSpacing: Theme.spacing.sm
+                columnSpacing: Theme.spacing.sm
 
-                        delegate: ExpressiveSurface {
-                            required property var modelData
-                            readonly property bool isPending: root.pendingPowerAction === modelData.id
+                Repeater {
+                    model: SystemActionsService.powerActions.filter(a => a.id !== "lock")
 
-                            Layout.fillWidth: true
-                            implicitHeight: 54
-                            interactive: true
-                            active: isPending
+                    delegate: ExpressiveSurface {
+                        id: powerTile
+                        required property var modelData
+                        readonly property bool isPending: root.pendingPowerAction === powerTile.modelData.id
 
-                            baseRadius: Theme.shape.large
-                            activeRadius: Theme.shape.medium
-                            pressedRadius: Theme.shape.small
+                        Layout.fillWidth: true
+                        implicitHeight: 54
+                        interactive: true
+                        active: powerTile.isPending
 
-                            surfaceColor: {
-                                if (isPending)
-                                    return modelData.danger ? Theme.color.errorContainer : Theme.color.primaryContainer;
-                                return Theme.color.surfaceContainerHigh;
+                        baseRadius: Theme.shape.large
+                        activeRadius: Theme.shape.medium
+                        pressedRadius: Theme.shape.small
+
+                        surfaceColor: {
+                            if (powerTile.isPending)
+                                return powerTile.modelData.danger ? Theme.color.errorContainer : Theme.color.primaryContainer;
+                            return Theme.color.surfaceContainerHigh;
+                        }
+                        stateColor: powerTile.isPending
+                            ? (powerTile.modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer)
+                            : Theme.color.onSurface
+
+                        onClicked: root.triggerPowerAction(powerTile.modelData.id)
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.spacing.sm
+                            anchors.rightMargin: Theme.spacing.sm
+                            spacing: Theme.spacing.sm
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                radius: Theme.shape.full
+                                color: {
+                                    if (powerTile.isPending)
+                                        return powerTile.modelData.danger ? Theme.color.error : Theme.color.primary;
+                                    if (powerTile.modelData.danger)
+                                        return Theme.withAlpha(Theme.color.error, 0.14);
+                                    return Theme.color.surfaceContainer;
+                                }
+
+                                MaterialSymbol {
+                                    anchors.centerIn: parent
+                                    icon: powerTile.isPending ? "check" : powerTile.modelData.icon
+                                    iconSize: 17
+                                    fill: powerTile.isPending ? 1.0 : 0.0
+                                    color: {
+                                        if (powerTile.isPending)
+                                            return powerTile.modelData.danger ? Theme.color.onError : Theme.color.onPrimary;
+                                        if (powerTile.modelData.danger)
+                                            return Theme.color.error;
+                                        return Theme.color.onSurfaceVariant;
+                                    }
+                                }
                             }
-                            stateColor: isPending
-                                ? (modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer)
-                                : Theme.color.onSurface
 
-                            onClicked: root.triggerPowerAction(modelData.id, modelData.cmd, modelData.confirm)
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Theme.spacing.sm
-                                anchors.rightMargin: Theme.spacing.sm
-                                spacing: Theme.spacing.sm
-
-                                Rectangle {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    implicitWidth: 32
-                                    implicitHeight: 32
-                                    radius: Theme.shape.full
-                                    color: {
-                                        if (isPending)
-                                            return modelData.danger ? Theme.color.error : Theme.color.primary;
-                                        if (modelData.danger)
-                                            return Theme.withAlpha(Theme.color.error, 0.14);
-                                        return Theme.color.surfaceContainer;
-                                    }
-
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        icon: isPending ? "check" : modelData.icon
-                                        iconSize: 17
-                                        fill: isPending ? 1.0 : 0.0
-                                        color: {
-                                            if (isPending)
-                                                return modelData.danger ? Theme.color.onError : Theme.color.onPrimary;
-                                            if (modelData.danger)
-                                                return Theme.color.error;
-                                            return Theme.color.onSurfaceVariant;
-                                        }
-                                    }
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: powerTile.isPending ? "Confirm?" : powerTile.modelData.label
+                                color: {
+                                    if (powerTile.isPending)
+                                        return powerTile.modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer;
+                                    return Theme.color.onSurface;
                                 }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    text: isPending ? "Confirm?" : modelData.label
-                                    color: {
-                                        if (isPending)
-                                            return modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer;
-                                        return Theme.color.onSurface;
-                                    }
-                                    font.family: Theme.typography.labelLarge.family
-                                    font.pixelSize: Theme.typography.labelLarge.size
-                                    font.weight: isPending ? Font.Bold : Font.DemiBold
-                                }
+                                font.family: Theme.typography.labelLarge.family
+                                font.pixelSize: Theme.typography.labelLarge.size
+                                font.weight: powerTile.isPending ? Font.Bold : Font.DemiBold
                             }
                         }
                     }
@@ -602,3 +568,4 @@ Item {
             }
         }
     }
+}

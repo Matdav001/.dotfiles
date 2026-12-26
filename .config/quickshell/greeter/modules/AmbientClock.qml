@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import "../common"
-import "../common/components"
 
 ColumnLayout {
     id: root

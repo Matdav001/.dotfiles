@@ -8,27 +8,21 @@ import "../../services"
 ExpressiveSurface {
     id: root
 
-    property bool showSeconds: ConfigService.clockShowSeconds
+    readonly property bool showSeconds: ConfigService.clockShowSeconds
     readonly property bool menuOpen: ShellState.activeBarMenu === "calendar"
-        && (!ShellState.activeMenuScreen || !QsWindow.window || ShellState.activeMenuScreen === QsWindow.window.screen)
+        && QsWindow.window !== null && ShellState.activeMenuScreen === QsWindow.window.screen
 
     function _syncAnchor() {
         if (root.menuOpen)
             ShellState.clockPillCenterX = root.mapToItem(null, root.width / 2, 0).x;
     }
 
-    onXChanged: _syncAnchor()
     onWidthChanged: _syncAnchor()
 
-    Connections {
-        target: ConfigService
-        function onClockShowSecondsChanged() {
-            root.showSeconds = ConfigService.clockShowSeconds;
-        }
-    }
-
     interactive: true
+    acceptRightClick: true
     active: root.menuOpen || root.showSeconds
+    clip: true
 
     implicitHeight: Theme.spacing.pillHeight
     implicitWidth: clockRow.implicitWidth + Theme.spacing.md * 2
@@ -51,9 +45,10 @@ ExpressiveSurface {
         const pos = root.mapToItem(null, root.width / 2, 0);
         ShellState.toggleBarMenu("calendar", pos.x, QsWindow.window ? QsWindow.window.screen : null);
     }
-    onRightClicked: root.showSeconds = !root.showSeconds
+    onRightClicked: ConfigService.setSetting("clockShowSeconds", !ConfigService.clockShowSeconds)
 
     Behavior on implicitWidth {
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "fast" }
     }
 
@@ -105,7 +100,7 @@ ExpressiveSurface {
             text: Qt.formatDateTime(sysClock.date,
                 ConfigService.clockUse24Hour
                     ? (root.showSeconds ? "HH:mm:ss" : "HH:mm")
-                    : (root.showSeconds ? "hh:mm:ss AP" : "hh:mm AP"))
+                    : (root.showSeconds ? "h:mm:ss AP" : "h:mm AP"))
             color: root.menuOpen
                 ? Theme.color.onPrimaryContainer
                 : (root.showSeconds ? Theme.color.onSecondaryContainer : Theme.color.onSurface)

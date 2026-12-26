@@ -4,7 +4,9 @@ import Quickshell.Wayland
 import "../../common"
 import "../../common/components"
 import "../../services"
+// Required so Quickshell's qs:@ interceptor registers sibling types for dynamically loaded popups
 import "../controlcenter"
+import "popups"
 
 PanelWindow {
     id: root
@@ -66,7 +68,8 @@ PanelWindow {
         sysinfo: "popups/SystemMonitorPopup.qml",
         windows: "popups/WindowSwitcherPopup.qml",
         clipboard: "popups/ClipboardPopup.qml",
-        tools: "popups/ToolsPopup.qml"
+        tools: "popups/ToolsPopup.qml",
+        traymenu: "popups/TrayMenuPopup.qml"
     })
 
     Component.onCompleted: Qt.callLater(() => {
@@ -87,27 +90,6 @@ PanelWindow {
         }
     }
 
-    Item {
-        id: keyHandler
-        focus: root.anyOpen
-        Keys.onEscapePressed: event => {
-            ShellState.closeAllPopups();
-            event.accepted = true;
-        }
-    }
-
-    mask: Region {
-        item: root.anyOpen ? scrimMouseArea : null
-    }
-
-    // Click-outside scrim dismissal
-    MouseArea {
-        id: scrimMouseArea
-        anchors.fill: parent
-        enabled: root.anyOpen
-        onClicked: ShellState.closeAllPopups()
-    }
-
     function popupX(menuWidth, anchorX, fallbackSection) {
         const w = root.effectiveWidth;
         const margin = Theme.spacing.barMarginHorizontal;
@@ -121,104 +103,134 @@ PanelWindow {
         return maxX;
     }
 
-    ExpressiveSurface {
-        id: popupCard
+    mask: Region {
+        item: root.anyOpen ? scrimMouseArea : null
+    }
 
-        property string _cachedSection: "right"
-        property real _cachedAnchorX: -1
-        property real _cachedWidth: 300
-        property real _cachedHeight: 0
-
-        readonly property string section: popupLoader.item ? popupLoader.item.anchorSection : _cachedSection
-        readonly property real targetAnchorX: popupLoader.item ? popupLoader.item.anchorX : _cachedAnchorX
-        readonly property real targetWidth: popupLoader.item ? popupLoader.item.popupWidth : _cachedWidth
-        readonly property real targetHeight: (popupLoader.item && root.effectiveHeight > 0)
-            ? Math.min(root.effectiveHeight - 24, popupLoader.item.implicitHeight)
-            : _cachedHeight
-
-        onSectionChanged: {
-            if (popupLoader.item)
-                _cachedSection = section;
-        }
-        onTargetAnchorXChanged: {
-            if (popupLoader.item)
-                _cachedAnchorX = targetAnchorX;
-        }
-        onTargetWidthChanged: {
-            if (popupLoader.item)
-                _cachedWidth = targetWidth;
-        }
-        onTargetHeightChanged: {
-            if (popupLoader.item && root.effectiveHeight > 0)
-                _cachedHeight = targetHeight;
-        }
-
-        x: root.effectiveWidth > 0 ? root.popupX(targetWidth, targetAnchorX, section) : 0
-        y: root.isOpen ? 8 : -6
-        width: targetWidth
-        height: targetHeight
-        onHeightChanged: root._armHeightReady()
-        clip: true
-
-        visible: opacity > 0.01 && popupLoader.item !== null
-        opacity: root.isOpen ? 1.0 : 0.0
-        scale: root.isOpen ? 1.0 : 0.90
-        transformOrigin: section === "left"
-            ? Item.TopLeft
-            : (section === "center" ? Item.Top : Item.TopRight)
-
-        baseRadius: Theme.shape.extraLarge
-        surfaceColor: Theme.color.surfaceContainer
-        outlineColor: Theme.withAlpha(Theme.color.outlineVariant, 0.55)
-        outlineWidth: 1
-
-        // Swallow clicks inside the popup card so they don't hit the scrim MouseArea
-        MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-        }
-
-        Behavior on x {
-            enabled: root._heightReady
-            SpatialSpring { speed: "default" }
-        }
-        Behavior on y {
-            SpatialSpring { speed: "fast" }
-        }
-        Behavior on width {
-            enabled: root._heightReady
-            SpatialSpring { speed: "default" }
-        }
-        Behavior on height {
-            enabled: root._heightReady
-            SpatialSpring { speed: "default" }
-        }
-        Behavior on scale {
-            SpatialSpring { speed: "fast" }
-        }
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Theme.motion.enabled ? (root.isOpen ? 150 : 200) : 0
-                easing.type: root.isOpen ? Easing.OutCubic : Easing.InCubic
+    FocusScope {
+        id: popupFocusScope
+        anchors.fill: parent
+        focus: root.anyOpen
+        Keys.onEscapePressed: event => {
+            if (popupLoader.item && typeof popupLoader.item.handleEscape === "function" && popupLoader.item.handleEscape()) {
+                event.accepted = true;
+                return;
             }
+            ShellState.closeAllPopups();
+            event.accepted = true;
         }
 
-        Flickable {
+        // Click-outside scrim dismissal
+        MouseArea {
+            id: scrimMouseArea
             anchors.fill: parent
-            contentWidth: width
-            contentHeight: popupLoader.item ? popupLoader.item.implicitHeight : 0
-            interactive: contentHeight > height
-            clip: true
-            boundsBehavior: Flickable.DragOverBounds
+            enabled: root.anyOpen
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onClicked: ShellState.closeAllPopups()
+        }
 
-            Loader {
-                id: popupLoader
-                width: parent.width
-                source: root._menuSources[root.displayedMenu] || ""
-                onLoaded: {
-                    if (item && item.hasOwnProperty("isOpen"))
-                        item.isOpen = Qt.binding(() => root.isOpen);
-                    root._armHeightReady();
+        ExpressiveSurface {
+            id: popupCard
+
+            property string _cachedSection: "right"
+            property real _cachedAnchorX: -1
+            property real _cachedWidth: 300
+            property real _cachedHeight: 0
+
+            readonly property string section: popupLoader.item ? popupLoader.item.anchorSection : _cachedSection
+            readonly property real targetAnchorX: popupLoader.item ? popupLoader.item.anchorX : _cachedAnchorX
+            readonly property real targetWidth: popupLoader.item ? popupLoader.item.popupWidth : _cachedWidth
+            readonly property real targetHeight: (popupLoader.item && root.effectiveHeight > 0)
+                ? Math.min(root.effectiveHeight - 24, popupLoader.item.implicitHeight)
+                : _cachedHeight
+
+            onSectionChanged: {
+                if (popupLoader.item)
+                    _cachedSection = section;
+            }
+            onTargetAnchorXChanged: {
+                if (popupLoader.item)
+                    _cachedAnchorX = targetAnchorX;
+            }
+            onTargetWidthChanged: {
+                if (popupLoader.item)
+                    _cachedWidth = targetWidth;
+            }
+            onTargetHeightChanged: {
+                if (popupLoader.item && root.effectiveHeight > 0)
+                    _cachedHeight = targetHeight;
+            }
+
+            x: root.effectiveWidth > 0 ? root.popupX(targetWidth, targetAnchorX, section) : 0
+            y: root.isOpen ? 8 : -6
+            width: targetWidth
+            height: targetHeight
+            onHeightChanged: root._armHeightReady()
+            clip: true
+
+            visible: opacity > 0.01 && popupLoader.item !== null
+            opacity: root.isOpen ? 1.0 : 0.0
+            scale: root.isOpen ? 1.0 : 0.90
+            transformOrigin: section === "left"
+                ? Item.TopLeft
+                : (section === "center" ? Item.Top : Item.TopRight)
+
+            baseRadius: Theme.shape.extraLarge
+            surfaceColor: Theme.color.surfaceContainer
+            outlineColor: Theme.withAlpha(Theme.color.outlineVariant, 0.55)
+            outlineWidth: 1
+
+            // Swallow clicks inside the popup card so they don't hit the scrim MouseArea
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            }
+
+            Behavior on x {
+                enabled: root._heightReady && Theme.motion.enabled
+                SpatialSpring { speed: "default" }
+            }
+            Behavior on y {
+                enabled: Theme.motion.enabled
+                SpatialSpring { speed: "fast" }
+            }
+            Behavior on width {
+                enabled: root._heightReady && Theme.motion.enabled
+                SpatialSpring { speed: "default" }
+            }
+            Behavior on height {
+                enabled: root._heightReady && Theme.motion.enabled
+                SpatialSpring { speed: "default" }
+            }
+            Behavior on scale {
+                enabled: Theme.motion.enabled
+                SpatialSpring { speed: "fast" }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.motion.enabled ? (root.isOpen ? 150 : 200) : 0
+                    easing.type: root.isOpen ? Easing.OutCubic : Easing.InCubic
+                }
+            }
+
+            Flickable {
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: popupLoader.item ? popupLoader.item.implicitHeight : 0
+                interactive: contentHeight > height
+                clip: true
+                boundsBehavior: Flickable.DragOverBounds
+
+                Loader {
+                    id: popupLoader
+                    width: parent.width
+                    source: root._menuSources[root.displayedMenu] || ""
+                    onLoaded: {
+                        if (item && item.hasOwnProperty("isOpen"))
+                            item.isOpen = Qt.binding(() => root.isOpen);
+                        root._armHeightReady();
+                    }
                 }
             }
         }

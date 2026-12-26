@@ -13,7 +13,22 @@ Singleton {
     readonly property var toplevels: Hyprland.toplevels
     readonly property var focusedWorkspace: Hyprland.focusedWorkspace
     readonly property var focusedMonitor: Hyprland.focusedMonitor
-    readonly property var activeToplevel: Hyprland.activeToplevel
+    property bool _hasActiveWindow: Hyprland.activeToplevel !== null
+
+    readonly property var activeToplevel: {
+        const tl = Hyprland.activeToplevel;
+        if (!tl)
+            return null;
+        const ipc = tl.lastIpcObject || {};
+        const isPinned = Boolean(ipc.pinned);
+        if (!isPinned && !root._hasActiveWindow)
+            return null;
+        const fw = Hyprland.focusedWorkspace;
+        const tlWsId = tl.workspace ? tl.workspace.id : (ipc.workspace ? ipc.workspace.id : 0);
+        if (!isPinned && fw && tlWsId !== 0 && tlWsId !== fw.id)
+            return null;
+        return tl;
+    }
 
     readonly property int activeWorkspaceId: focusedWorkspace ? focusedWorkspace.id : 1
     readonly property string activeTitle: {
@@ -28,7 +43,6 @@ Singleton {
     }
 
     property string currentSubmap: ""
-    property string keyboardLayout: "US"
 
     // Map common window classes to Material Symbols ligatures
     function iconForClass(cls) {
@@ -54,32 +68,69 @@ Singleton {
         return "web_asset";
     }
 
+    function _normalizeAddress(address) {
+        if (!address)
+            return "";
+        const raw = String(address).trim();
+        if (!/^(0x)?[0-9a-fA-F]+$/.test(raw))
+            return "";
+        return raw.startsWith("0x") ? raw : ("0x" + raw);
+    }
+
     function switchToWorkspace(wsId) {
-        if (wsId > 0 && wsId !== root.activeWorkspaceId)
+        if (!Number.isInteger(wsId) || wsId <= 0 || wsId === root.activeWorkspaceId)
+            return;
+        if (Hyprland.usingLua)
             Hyprland.dispatch("hl.dsp.focus({ workspace = " + wsId + " })");
+        else
+            Hyprland.dispatch("workspace " + wsId);
     }
 
     function switchRelativeWorkspace(delta) {
-        const target = delta > 0 ? '"e+1"' : '"e-1"';
-        Hyprland.dispatch("hl.dsp.focus({ workspace = " + target + " })");
+        if (!delta)
+            return;
+        const target = delta > 0 ? "e+1" : "e-1";
+        if (Hyprland.usingLua)
+            Hyprland.dispatch("hl.dsp.focus({ workspace = " + JSON.stringify(target) + " })");
+        else
+            Hyprland.dispatch("workspace " + target);
     }
 
     function monitorForScreen(screen) {
+        if (!screen)
+            return null;
         return Hyprland.monitorFor(screen);
     }
 
     function focusWindow(address) {
-        if (!address)
+        const addr = root._normalizeAddress(address);
+        if (!addr)
             return;
-        const addr = String(address).startsWith("0x") ? String(address) : ("0x" + address);
-        Hyprland.dispatch("hl.dsp.focus({ window = " + JSON.stringify("address:" + addr) + " })");
+        if (Hyprland.usingLua)
+            Hyprland.dispatch("hl.dsp.focus({ window = " + JSON.stringify("address:" + addr) + " })");
+        else
+            Hyprland.dispatch("focuswindow address:" + addr);
     }
 
     function closeWindow(address) {
-        if (!address)
+        const addr = root._normalizeAddress(address);
+        if (!addr)
             return;
-        const addr = String(address).startsWith("0x") ? String(address) : ("0x" + address);
-        Hyprland.dispatch("hl.dsp.window.close({ window = " + JSON.stringify("address:" + addr) + " })");
+        if (Hyprland.usingLua)
+            Hyprland.dispatch("hl.dsp.window.close({ window = " + JSON.stringify("address:" + addr) + " })");
+        else
+            Hyprland.dispatch("closewindow address:" + addr);
+    }
+
+    function exitSession() {
+        const cmd = Hyprland.usingLua
+            ? "command -v hyprshutdown >/dev/null 2>&1 && exec hyprshutdown || exec hyprctl dispatch 'hl.dsp.exit()'"
+            : "command -v hyprshutdown >/dev/null 2>&1 && exec hyprshutdown || exec hyprctl dispatch exit";
+        Quickshell.execDetached(["sh", "-c", cmd]);
+    }
+
+    function refreshToplevels() {
+        Hyprland.refreshToplevels();
     }
 
     Component.onCompleted: Hyprland.refreshToplevels()
@@ -94,18 +145,30 @@ Singleton {
     Connections {
         target: Hyprland
 
+        function onActiveToplevelChanged() {
+            if (Hyprland.activeToplevel)
+                root._hasActiveWindow = true;
+        }
+
         function onRawEvent(event) {
             if (!event)
                 return;
             if (event.name === "submap") {
                 root.currentSubmap = event.data || "";
-            } else if (event.name === "activelayout") {
-                const parts = (event.data || "").split(",");
-                if (parts.length >= 2) {
-                    const layoutName = parts[parts.length - 1].trim();
-                    root.keyboardLayout = layoutName.substring(0, 2).toUpperCase();
-                }
-            } else if (event.name === "activewindow" || event.name === "closewindow" || event.name === "openwindow") {
+            } else if (event.name === "activewindowv2") {
+                if ((event.data || "").trim() !== "")
+                    root._hasActiveWindow = true;
+                else if (ShellState.activeBarMenu === "" && !ShellState.launcherOpen)
+                    root._hasActiveWindow = false;
+            } else if (
+                event.name === "activewindow"
+                || event.name === "closewindow"
+                || event.name === "openwindow"
+                || event.name === "movewindow"
+                || event.name === "movewindowv2"
+                || event.name === "windowtitle"
+                || event.name === "windowtitlev2"
+            ) {
                 toplevelRefreshDebounce.restart();
             }
         }

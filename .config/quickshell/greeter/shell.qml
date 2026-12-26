@@ -61,8 +61,18 @@ ShellRoot {
                     sourceComponent: AuthCard {}
                     onLoaded: {
                         if (item)
-                            Qt.callLater(item.focusPassword);
+                            Qt.callLater(() => { if (authCardLoader.item) authCardLoader.item.focusPassword(); });
                     }
+                }
+            }
+
+            // Handle Escape to close session dropdown before forwarding to password field
+            Keys.onEscapePressed: event => {
+                if (bottomBarLoader.item && bottomBarLoader.item.sessionExpanded) {
+                    bottomBarLoader.item.closeSessionSelector();
+                    if (authCardLoader.item)
+                        authCardLoader.item.focusPassword();
+                    event.accepted = true;
                 }
             }
 

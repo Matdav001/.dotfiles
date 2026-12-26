@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Services.Notifications
-import Quickshell.Widgets
 import "../../common"
 import "../../common/components"
+import "../../services"
 
 // Material 3 Expressive Notification Card (swipe-to-dismiss + animated close)
 Item {
@@ -28,6 +28,13 @@ Item {
     property bool _swiping: false
     property bool _closing: false
     property real _swipeX: 0
+
+    onNotifIdChanged: {
+        closeTimer.stop();
+        root._closing = false;
+        root._swiping = false;
+        root._swipeX = 0;
+    }
 
     function dismissAnimated(direction) {
         if (root._closing)
@@ -89,7 +96,7 @@ Item {
         }
 
         interactive: false
-        baseRadius: root.compact ? Theme.shape.extraLarge : Theme.shape.extraLarge
+        baseRadius: Theme.shape.extraLarge
         surfaceColor: root.isCritical
             ? Qt.tint(Theme.color.surfaceContainerHigh, Theme.withAlpha(Theme.color.error, 0.07))
             : Theme.color.surfaceContainerHigh
@@ -154,12 +161,25 @@ Item {
                 color: root.isCritical ? Theme.withAlpha(Theme.color.error, 0.16) : Theme.color.primaryContainer
                 clip: true
 
-                IconImage {
+                Image {
                     id: appIconImg
                     anchors.centerIn: parent
-                    implicitSize: root.compact ? 20 : 24
-                    source: root.appIcon !== "" ? Quickshell.iconPath(root.appIcon, true) : ""
-                    visible: root.appIcon !== "" && source !== "" && status === Image.Ready
+                    width: root.compact ? 20 : 24
+                    height: root.compact ? 20 : 24
+                    sourceSize: Qt.size(48, 48)
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    smooth: true
+                    source: {
+                        if (!root.appIcon)
+                            return "";
+                        if (root.appIcon.startsWith("file://"))
+                            return root.appIcon;
+                        if (root.appIcon.startsWith("/"))
+                            return "file://" + root.appIcon;
+                        return Quickshell.iconPath(root.appIcon, true);
+                    }
+                    visible: source.toString() !== "" && appIconImg.status === Image.Ready
                 }
 
                 MaterialSymbol {
@@ -233,7 +253,7 @@ Item {
                     visible: root.body !== ""
                     Layout.fillWidth: true
                     Layout.topMargin: 1
-                    text: root.body
+                    text: NotificationService.sanitizeBody(root.body)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap
                     maximumLineCount: root.compact ? 2 : 4

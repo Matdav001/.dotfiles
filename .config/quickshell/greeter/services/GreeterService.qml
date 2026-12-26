@@ -19,24 +19,40 @@ Singleton {
     property string errorMessage: ""
     property int failureCounter: 0   // Increments on failure to trigger shake animation
 
-    // Pending password queued while session is being created
+    signal clearInputRequested()
+
+    // Pending password / cancel handshake state
     property string _pendingSecret: ""
     property bool _hasPendingSecret: false
+    property bool _cancelling: false
+    property bool _restartAfterCancel: false
 
-    function selectUser(username) {
-        if (!username || username === root.selectedUser)
-            return;
-        root.selectedUser = username;
-        root.errorMessage = "";
+    function _resetAuthTransient() {
+        mockAuthTimer.stop();
+        mockAuthTimer.submittedSecret = "";
+        root._pendingSecret = "";
+        root._hasPendingSecret = false;
+        root.echoResponse = false;
         root.promptText = "Enter password";
-        if (root.isLiveGreetd && Greetd.state !== GreetdState.Inactive) {
-            Greetd.cancelSession();
-        }
         root.authenticating = false;
     }
 
+    function selectUser(username) {
+        if (!username || username === root.selectedUser || root.launching)
+            return;
+        root.selectedUser = username;
+        root.errorMessage = "";
+        root._resetAuthTransient();
+        root.clearInputRequested();
+        if (root.isLiveGreetd && Greetd.state !== GreetdState.Inactive) {
+            root._cancelling = true;
+            root._restartAfterCancel = false;
+            Greetd.cancelSession();
+        }
+    }
+
     function authenticate(secret) {
-        if (root.launching)
+        if (root.launching || root.authenticating || !root.selectedUser)
             return;
 
         root.errorMessage = "";
@@ -46,6 +62,14 @@ Singleton {
             root.authenticating = true;
             mockAuthTimer.submittedSecret = secret;
             mockAuthTimer.restart();
+            return;
+        }
+
+        if (root._cancelling) {
+            root._pendingSecret = secret;
+            root._hasPendingSecret = true;
+            root._restartAfterCancel = true;
+            root.authenticating = true;
             return;
         }
 
@@ -62,11 +86,14 @@ Singleton {
     }
 
     function cancel() {
-        root._pendingSecret = "";
-        root._hasPendingSecret = false;
-        root.authenticating = false;
+        if (root.launching)
+            return;
+        root._resetAuthTransient();
         root.errorMessage = "";
+        root.clearInputRequested();
         if (root.isLiveGreetd && Greetd.state !== GreetdState.Inactive) {
+            root._cancelling = true;
+            root._restartAfterCancel = false;
             Greetd.cancelSession();
         }
     }
@@ -85,6 +112,18 @@ Singleton {
         target: Greetd
         enabled: root.isLiveGreetd
 
+        function onStateChanged() {
+            if (Greetd.state === GreetdState.Inactive && root._cancelling) {
+                root._cancelling = false;
+                if (root._restartAfterCancel && root._hasPendingSecret && root.selectedUser) {
+                    root._restartAfterCancel = false;
+                    Greetd.createSession(root.selectedUser);
+                } else {
+                    root._restartAfterCancel = false;
+                }
+            }
+        }
+
         function onAuthMessage(message, error, responseRequired, echoResponse) {
             root.echoResponse = echoResponse;
             if (error) {
@@ -101,17 +140,19 @@ Singleton {
             } else if (!responseRequired) {
                 Greetd.respond("");
             } else {
+                // Multi-step interactive PAM prompt: clear previous input before asking again
                 root.authenticating = false;
+                root.clearInputRequested();
             }
         }
 
         function onAuthFailure(message) {
-            root._pendingSecret = "";
-            root._hasPendingSecret = false;
-            root.authenticating = false;
+            root._resetAuthTransient();
             root.errorMessage = message || "Authentication failed";
             root.failureCounter += 1;
             if (Greetd.state !== GreetdState.Inactive) {
+                root._cancelling = true;
+                root._restartAfterCancel = false;
                 Greetd.cancelSession();
             }
         }
@@ -123,9 +164,7 @@ Singleton {
         }
 
         function onError(err) {
-            root._pendingSecret = "";
-            root._hasPendingSecret = false;
-            root.authenticating = false;
+            root._resetAuthTransient();
             root.launching = false;
             root.errorMessage = err || "Greetd error";
             root.failureCounter += 1;
@@ -139,8 +178,10 @@ Singleton {
         repeat: false
         property string submittedSecret: ""
         onTriggered: {
+            const secret = submittedSecret;
+            submittedSecret = "";
             root.authenticating = false;
-            if (submittedSecret === "" || submittedSecret === "wrong") {
+            if (secret === "" || secret === "wrong") {
                 root.errorMessage = "Invalid password (preview mode: enter any non-empty password)";
                 root.failureCounter += 1;
             } else {

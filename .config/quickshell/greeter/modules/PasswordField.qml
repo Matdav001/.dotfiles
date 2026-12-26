@@ -8,7 +8,6 @@ FocusScope {
     id: root
 
     property bool revealPassword: false
-    readonly property alias inputFocused: passwordInput.activeFocus
 
     signal submitted(string secret)
 
@@ -17,21 +16,39 @@ FocusScope {
     focus: true
 
     function focusInput() {
-        passwordInput.forceActiveFocus();
+        Qt.callLater(() => {
+            if (passwordInput && passwordInput.enabled)
+                passwordInput.forceActiveFocus();
+        });
     }
 
     function clear() {
         passwordInput.text = "";
+        root.revealPassword = false;
     }
 
-    // Trigger horizontal spring shake on authentication failure
+    function _submitCurrent() {
+        const secret = passwordInput.text;
+        passwordInput.text = "";
+        root.revealPassword = false;
+        root.submitted(secret);
+    }
+
     Connections {
         target: GreeterService
         function onFailureCounterChanged() {
             root.clear();
             if (Theme.motion.enabled)
                 shakeAnim.restart();
-            passwordInput.forceActiveFocus();
+            root.focusInput();
+        }
+        function onClearInputRequested() {
+            root.clear();
+            root.focusInput();
+        }
+        function onSelectedUserChanged() {
+            root.clear();
+            root.focusInput();
         }
     }
 
@@ -65,6 +82,12 @@ FocusScope {
             return Theme.withAlpha(Theme.color.outlineVariant, 0.55);
         }
         outlineWidth: passwordInput.activeFocus || GreeterService.errorMessage !== "" ? 2 : 1
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.IBeamCursor
+            onClicked: root.focusInput()
+        }
 
         RowLayout {
             anchors.fill: parent
@@ -115,15 +138,23 @@ FocusScope {
                     font.family: Theme.typography.bodyLarge.family
                     font.pixelSize: Theme.typography.bodyLarge.size
 
-                    Keys.onReturnPressed: {
-                        root.submitted(passwordInput.text);
+                    onEnabledChanged: {
+                        if (enabled)
+                            root.focusInput();
                     }
-                    Keys.onEnterPressed: {
-                        root.submitted(passwordInput.text);
+
+                    Keys.onReturnPressed: event => {
+                        root._submitCurrent();
+                        event.accepted = true;
                     }
-                    Keys.onEscapePressed: {
-                        passwordInput.text = "";
+                    Keys.onEnterPressed: event => {
+                        root._submitCurrent();
+                        event.accepted = true;
+                    }
+                    Keys.onEscapePressed: event => {
+                        root.clear();
                         GreeterService.cancel();
+                        event.accepted = true;
                     }
                 }
             }
@@ -138,7 +169,7 @@ FocusScope {
                 variant: "standard"
                 onClicked: {
                     root.revealPassword = !root.revealPassword;
-                    passwordInput.forceActiveFocus();
+                    root.focusInput();
                 }
             }
 
@@ -151,7 +182,7 @@ FocusScope {
                 active: passwordInput.text.length > 0 || GreeterService.launching
                 variant: "filled"
                 disabled: GreeterService.authenticating || GreeterService.launching
-                onClicked: root.submitted(passwordInput.text)
+                onClicked: root._submitCurrent()
             }
         }
     }

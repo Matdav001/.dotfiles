@@ -12,13 +12,12 @@ Singleton {
     readonly property bool controlCenterOpen: root.activeBarMenu === "controlcenter"
     property bool launcherOpen: false
     property bool settingsOpen: false
-    property bool nightLightEnabled: false
-    property bool keepAwakeEnabled: false
-    property string activeBarMenu: "" // "" | "controlcenter" | "media" | "calendar" | "power" | "network" | "bluetooth" | "audio" | "battery" | "sysinfo" | "windows" | "clipboard" | "tools"
+    property string activeBarMenu: "" // "" | "controlcenter" | "media" | "calendar" | "power" | "network" | "bluetooth" | "audio" | "battery" | "sysinfo" | "windows" | "clipboard" | "tools" | "traymenu"
+    property var activeTrayItem: null
     property real mediaPillCenterX: -1
     property real clockPillCenterX: -1
     property real powerBtnCenterX: -1
-    property real statusPillCenterX: -1
+    property real menuButtonCenterX: -1
     property real activeWindowPillCenterX: -1
     property real barMenuAnchorX: -1
     property ShellScreen activeMenuScreen: null
@@ -29,46 +28,60 @@ Singleton {
     property MprisPlayer lastActivePlayer: null
     property string lastActiveIdentity: ""
 
+    function _isIgnoredPlayer(p) {
+        return !p || (p.dbusName && p.dbusName.indexOf("playerctld") !== -1);
+    }
+
+    function _resolveScreen(screen) {
+        if (screen)
+            return screen;
+        const mon = HyprlandService.focusedMonitor;
+        if (mon && mon.name) {
+            for (let i = 0; i < Quickshell.screens.length; ++i) {
+                if (Quickshell.screens[i] && Quickshell.screens[i].name === mon.name)
+                    return Quickshell.screens[i];
+            }
+        }
+        return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null;
+    }
+
+    function selectMediaPlayer(player) {
+        if (!player)
+            return;
+        root.lastActivePlayer = player;
+        if (player.identity)
+            root.lastActiveIdentity = player.identity;
+    }
+
     Instantiator {
         model: Mpris.players
         delegate: QtObject {
+            id: playerWatcher
             required property MprisPlayer modelData
             function _markActive() {
-                if (!modelData || !modelData.isPlaying)
+                if (!playerWatcher.modelData || !playerWatcher.modelData.isPlaying)
                     return;
-                if (modelData.dbusName && modelData.dbusName.indexOf("playerctld") !== -1)
+                if (root._isIgnoredPlayer(playerWatcher.modelData))
                     return;
-                root.lastActivePlayer = modelData;
-                if (modelData.identity)
-                    root.lastActiveIdentity = modelData.identity;
+                root.selectMediaPlayer(playerWatcher.modelData);
             }
             property Connections _conn: Connections {
-                target: modelData
-                function onIsPlayingChanged() { _markActive(); }
+                target: playerWatcher.modelData
+                function onIsPlayingChanged() { playerWatcher._markActive(); }
             }
-            Component.onCompleted: _markActive()
+            Component.onCompleted: playerWatcher._markActive()
         }
     }
 
     readonly property var mediaPlayers: {
-        const list = Mpris.players.values;
+        const list = Mpris.players ? Mpris.players.values : null;
         if (!list || list.length === 0)
             return [];
         const out = [];
-        const seen = {};
         for (let i = 0; i < list.length; ++i) {
             const p = list[i];
-            if (!p)
+            if (root._isIgnoredPlayer(p))
                 continue;
-            if (p.dbusName && p.dbusName.indexOf("playerctld") !== -1)
-                continue;
-            const key = p.dbusName || p.identity || ("player-" + i);
-            if (seen[key] !== undefined) {
-                if (p.isPlaying && !out[seen[key]].isPlaying)
-                    out[seen[key]] = p;
-                continue;
-            }
-            seen[key] = out.length;
             out.push(p);
         }
         return out;
@@ -78,22 +91,33 @@ Singleton {
         const list = root.mediaPlayers;
         if (!list || list.length === 0)
             return null;
+        // 1. Prefer lastActivePlayer if it is currently playing
+        if (root.lastActivePlayer) {
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i] === root.lastActivePlayer && list[i].isPlaying)
+                    return list[i];
+            }
+        }
+        // 2. Otherwise prefer any currently playing player
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].isPlaying)
+                return list[i];
+        }
+        // 3. Fall back to lastActivePlayer (even if paused)
         if (root.lastActivePlayer) {
             for (let i = 0; i < list.length; ++i) {
                 if (list[i] === root.lastActivePlayer)
-                    return root.lastActivePlayer;
+                    return list[i];
             }
         }
+        // 4. Fall back to lastActiveIdentity match
         if (root.lastActiveIdentity !== "") {
             for (let i = 0; i < list.length; ++i) {
                 if (list[i] && list[i].identity === root.lastActiveIdentity)
                     return list[i];
             }
         }
-        for (let i = 0; i < list.length; ++i) {
-            if (list[i] && list[i].isPlaying)
-                return list[i];
-        }
+        // 5. Default to first available player
         return list[0];
     }
 
@@ -106,8 +130,8 @@ Singleton {
     property bool osdVisible: false
 
     function toggleLauncher(screen) {
-        const targetScreen = screen || null;
-        if (root.launcherOpen && (!targetScreen || root.activeLauncherScreen === targetScreen)) {
+        const targetScreen = root._resolveScreen(screen);
+        if (root.launcherOpen && root.activeLauncherScreen === targetScreen) {
             root.launcherOpen = false;
         } else {
             root.activeBarMenu = "";
@@ -121,14 +145,14 @@ Singleton {
     }
 
     function toggleBarMenu(name, anchorX, screen) {
-        const targetScreen = screen || null;
-        if (root.activeBarMenu === name && (!targetScreen || root.activeMenuScreen === targetScreen)) {
+        const targetScreen = root._resolveScreen(screen);
+        if (root.activeBarMenu === name && root.activeMenuScreen === targetScreen) {
             root.activeBarMenu = "";
         } else {
             root.launcherOpen = false;
             const x = (typeof anchorX === "number" && anchorX >= 0) ? anchorX : -1;
             if (name === "controlcenter")
-                root.statusPillCenterX = x;
+                root.menuButtonCenterX = x;
             else if (name === "media")
                 root.mediaPillCenterX = x;
             else if (name === "calendar")
@@ -141,6 +165,19 @@ Singleton {
                 root.barMenuAnchorX = x;
             root.activeMenuScreen = targetScreen;
             root.activeBarMenu = name;
+        }
+    }
+
+    function toggleTrayMenu(trayItem, anchorX, screen) {
+        const targetScreen = root._resolveScreen(screen);
+        if (root.activeBarMenu === "traymenu" && root.activeTrayItem === trayItem && root.activeMenuScreen === targetScreen) {
+            root.activeBarMenu = "";
+        } else {
+            root.launcherOpen = false;
+            root.activeTrayItem = trayItem;
+            root.barMenuAnchorX = (typeof anchorX === "number" && anchorX >= 0) ? anchorX : -1;
+            root.activeMenuScreen = targetScreen;
+            root.activeBarMenu = "traymenu";
         }
     }
 
@@ -164,9 +201,18 @@ Singleton {
         osdHideTimer.restart();
     }
 
+    function pauseOsdTimer() {
+        osdHideTimer.stop();
+    }
+
+    function restartOsdTimer() {
+        if (root.osdVisible)
+            osdHideTimer.restart();
+    }
+
     Timer {
         id: osdHideTimer
-        interval: ConfigService.osdTimeoutMs
+        interval: Math.max(300, ConfigService.osdTimeoutMs || 1800)
         repeat: false
         onTriggered: root.osdVisible = false
     }

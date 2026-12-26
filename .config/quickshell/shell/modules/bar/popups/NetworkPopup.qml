@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Io
+import Quickshell.Networking
 import "../../../common"
 import "../../../common/components"
 import "../../../services"
@@ -8,7 +9,7 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 310
     readonly property string anchorSection: ConfigService.moduleSection("status") || "right"
     readonly property real anchorX: ShellState.barMenuAnchorX
@@ -21,48 +22,148 @@ Item {
     property bool showPassword: false
     property string connectError: ""
     property bool connecting: false
+    property var _activeWifiNetwork: null
+
+    function _findNativeWifiNetwork(ssid) {
+        const devs = Networking.devices ? Networking.devices.values : [];
+        for (let i = 0; i < devs.length; ++i) {
+            const d = devs[i];
+            if (d && d.type === DeviceType.Wifi && d.networks) {
+                const nets = d.networks.values;
+                for (let j = 0; j < nets.length; ++j) {
+                    if (nets[j] && nets[j].name === ssid)
+                        return nets[j];
+                }
+            }
+        }
+        return null;
+    }
+
+    function _clearPasswordPrompt() {
+        root.passwordTargetSsid = "";
+        root.showPassword = false;
+        root.connectError = "";
+        passwordInput.text = "";
+    }
 
     function scanWifi() {
+        if (!root.isOpen)
+            return;
         if (!NetworkBluetooth.wifiEnabled) {
-            wifiNetworks = [];
+            root.wifiNetworks = [];
             return;
         }
         if (!wifiListProc.running) {
-            scanning = true;
+            root.scanning = true;
             wifiListProc.running = true;
         }
     }
 
-    function connectToNetwork(ssid, password) {
-        if (wifiConnectProc.running)
+    function connectToNetwork(ssid, password, isSecured) {
+        if (root.connecting)
             return;
         root.connectError = "";
+        if (password && password.length > 0) {
+            const nativeNet = root._findNativeWifiNetwork(ssid);
+            if (nativeNet && typeof nativeNet.connectWithPsk === "function") {
+                root.connecting = true;
+                root._activeWifiNetwork = nativeNet;
+                nativeNet.connectWithPsk(password);
+                nativeConnectTimer.restart();
+                return;
+            }
+            // Fallback: pass PSK via stdin (never in process argv)
+            root.connecting = true;
+            wifiConnectProc.attemptedSsid = ssid;
+            wifiConnectProc.usedPassword = true;
+            wifiConnectProc.wasSecured = true;
+            wifiConnectProc.passwordToWrite = password + "\n";
+            wifiConnectProc.stdinEnabled = true;
+            wifiConnectProc.command = ["nmcli", "-w", "15", "dev", "wifi", "connect", ssid, "--ask"];
+            wifiConnectProc.running = true;
+            return;
+        }
         root.connecting = true;
         wifiConnectProc.attemptedSsid = ssid;
-        wifiConnectProc.usedPassword = Boolean(password && password.length > 0);
-        if (password && password.length > 0)
-            wifiConnectProc.command = ["nmcli", "dev", "wifi", "connect", ssid, "password", password];
+        wifiConnectProc.usedPassword = false;
+        wifiConnectProc.wasSecured = Boolean(isSecured);
+        wifiConnectProc.passwordToWrite = "";
+        wifiConnectProc.stdinEnabled = false;
+        wifiConnectProc.command = ["nmcli", "-w", "15", "dev", "wifi", "connect", ssid];
+        wifiConnectProc.running = true;
+    }
+
+    function disconnectWifi(ssid) {
+        if (root.connecting || wifiConnectProc.running)
+            return;
+        root.connecting = true;
+        wifiConnectProc.attemptedSsid = "";
+        wifiConnectProc.usedPassword = false;
+        wifiConnectProc.wasSecured = false;
+        wifiConnectProc.passwordToWrite = "";
+        wifiConnectProc.stdinEnabled = false;
+        if (NetworkBluetooth.wifiDeviceName !== "")
+            wifiConnectProc.command = ["nmcli", "device", "disconnect", NetworkBluetooth.wifiDeviceName];
         else
-            wifiConnectProc.command = ["nmcli", "dev", "wifi", "connect", ssid];
+            wifiConnectProc.command = ["nmcli", "connection", "down", ssid];
         wifiConnectProc.running = true;
     }
 
     onIsOpenChanged: {
-        if (!isOpen) {
-            root.passwordTargetSsid = "";
-            root.connectError = "";
-            passwordInput.text = "";
+        if (root.isOpen) {
+            NetworkBluetooth.refresh();
+            root.scanWifi();
+        } else {
+            wifiRescanDelay.stop();
+            nativeConnectTimer.stop();
+            root._activeWifiNetwork = null;
+            root._clearPasswordPrompt();
         }
     }
 
-    Component.onCompleted: {
-        NetworkBluetooth.refresh();
-        scanWifi();
+    Connections {
+        target: root._activeWifiNetwork
+        function onConnectedChanged() {
+            if (root._activeWifiNetwork && root._activeWifiNetwork.connected) {
+                nativeConnectTimer.stop();
+                root.connecting = false;
+                root._activeWifiNetwork = null;
+                root._clearPasswordPrompt();
+                NetworkBluetooth.refresh();
+                if (root.isOpen)
+                    root.scanWifi();
+            }
+        }
+        function onConnectionFailed() {
+            nativeConnectTimer.stop();
+            root.connecting = false;
+            const failedSsid = root.passwordTargetSsid;
+            root._activeWifiNetwork = null;
+            if (root.isOpen && failedSsid !== "")
+                root.connectError = "Failed to connect to " + failedSsid;
+        }
+    }
+
+    Timer {
+        id: nativeConnectTimer
+        interval: 15000
+        repeat: false
+        onTriggered: {
+            if (root.connecting && root._activeWifiNetwork) {
+                root.connecting = false;
+                const ssid = root.passwordTargetSsid;
+                root._activeWifiNetwork = null;
+                if (root.isOpen && ssid !== "")
+                    root.connectError = "Connection timed out for " + ssid;
+                NetworkBluetooth.refresh();
+            }
+        }
     }
 
     Process {
         id: wifiListProc
         command: ["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"]
+        environment: ({ LC_ALL: "C" })
         property var collected: []
         property var seenSsids: ({})
         onStarted: {
@@ -71,7 +172,7 @@ Item {
         }
         stdout: SplitParser {
             onRead: line => {
-                const parts = NetworkBluetooth._splitNmcli(line.trim());
+                const parts = NetworkBluetooth.splitNmcli(line.trim());
                 if (parts.length < 4)
                     return;
                 const inUse = parts[0] === "*";
@@ -98,25 +199,35 @@ Item {
 
     Process {
         id: wifiConnectProc
+        environment: ({ LC_ALL: "C" })
         property string attemptedSsid: ""
         property bool usedPassword: false
         property bool wasSecured: false
+        property string passwordToWrite: ""
+
+        onStarted: {
+            if (passwordToWrite.length > 0) {
+                write(passwordToWrite);
+                passwordToWrite = "";
+                stdinEnabled = false;
+            }
+        }
         onExited: exitCode => {
             root.connecting = false;
+            NetworkBluetooth.refresh();
+            if (!root.isOpen)
+                return;
             if (exitCode !== 0 && attemptedSsid !== "") {
                 if (!usedPassword && wasSecured) {
                     root.passwordTargetSsid = attemptedSsid;
                     root.connectError = "";
-                    Qt.callLater(() => passwordInput.forceActiveFocus());
+                    Qt.callLater(() => { if (root.isOpen) passwordInput.forceActiveFocus(); });
                 } else {
                     root.connectError = "Failed to connect to " + attemptedSsid;
                 }
             } else {
-                root.passwordTargetSsid = "";
-                root.connectError = "";
-                passwordInput.text = "";
+                root._clearPasswordPrompt();
             }
-            NetworkBluetooth.refresh();
             root.scanWifi();
         }
     }
@@ -169,12 +280,15 @@ Item {
 
             ExpressiveSwitch {
                 checked: NetworkBluetooth.wifiEnabled
-                onToggled: {
+                onToggled: newState => {
                     NetworkBluetooth.toggleWifi();
-                    if (!NetworkBluetooth.wifiEnabled)
+                    if (!newState) {
+                        wifiRescanDelay.stop();
                         root.wifiNetworks = [];
-                    else
+                        root._clearPasswordPrompt();
+                    } else {
                         wifiRescanDelay.restart();
+                    }
                 }
             }
 
@@ -296,12 +410,10 @@ Item {
                             clip: true
                             onAccepted: {
                                 if (text.length > 0)
-                                    root.connectToNetwork(root.passwordTargetSsid, text);
+                                    root.connectToNetwork(root.passwordTargetSsid, text, true);
                             }
                             Keys.onEscapePressed: event => {
-                                root.passwordTargetSsid = "";
-                                root.connectError = "";
-                                text = "";
+                                root._clearPasswordPrompt();
                                 event.accepted = true;
                             }
                         }
@@ -337,11 +449,7 @@ Item {
                         sizeSpec: "xs"
                         variant: "text"
                         text: "Cancel"
-                        onClicked: {
-                            root.passwordTargetSsid = "";
-                            root.connectError = "";
-                            passwordInput.text = "";
-                        }
+                        onClicked: root._clearPasswordPrompt()
                     }
 
                     ExpressiveButton {
@@ -349,9 +457,26 @@ Item {
                         variant: "filled"
                         text: root.connecting ? "Connecting..." : "Connect"
                         disabled: root.connecting || passwordInput.text.length === 0
-                        onClicked: root.connectToNetwork(root.passwordTargetSsid, passwordInput.text)
+                        onClicked: root.connectToNetwork(root.passwordTargetSsid, passwordInput.text, true)
                     }
                 }
+            }
+        }
+
+        // Empty state when Wi-Fi is on but no networks found
+        ExpressiveSurface {
+            visible: NetworkBluetooth.wifiEnabled && !root.scanning && root.wifiNetworks.length === 0
+            Layout.fillWidth: true
+            implicitHeight: 56
+            baseRadius: Theme.shape.large
+            surfaceColor: Theme.color.surfaceContainerLow
+
+            Text {
+                anchors.centerIn: parent
+                text: "No Wi-Fi networks found"
+                color: Theme.color.onSurfaceVariant
+                font.family: Theme.typography.bodySmall.family
+                font.pixelSize: Theme.typography.bodySmall.size
             }
         }
 
@@ -360,6 +485,7 @@ Item {
             visible: NetworkBluetooth.wifiEnabled && root.wifiNetworks.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(220, wifiNetCol.implicitHeight)
+            contentWidth: width
             contentHeight: wifiNetCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.DragOverBounds
@@ -373,28 +499,24 @@ Item {
                     model: root.wifiNetworks
 
                     delegate: ExpressiveSurface {
+                        id: netRow
                         required property var modelData
                         Layout.fillWidth: true
                         implicitHeight: 38
                         interactive: true
-                        active: modelData.inUse
+                        active: netRow.modelData.inUse
                         baseRadius: Theme.shape.medium
                         activeRadius: Theme.shape.medium
-                        surfaceColor: modelData.inUse ? Theme.color.secondaryContainer : "transparent"
-                        stateColor: modelData.inUse ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                        surfaceColor: netRow.modelData.inUse ? Theme.color.secondaryContainer : "transparent"
+                        stateColor: netRow.modelData.inUse ? Theme.color.onSecondaryContainer : Theme.color.onSurface
 
                         onClicked: {
-                            if (wifiConnectProc.running)
+                            if (root.connecting || wifiConnectProc.running)
                                 return;
-                            if (modelData.inUse) {
-                                wifiConnectProc.attemptedSsid = "";
-                                wifiConnectProc.wasSecured = false;
-                                wifiConnectProc.command = ["nmcli", "connection", "down", modelData.ssid];
-                                wifiConnectProc.running = true;
-                            } else {
-                                wifiConnectProc.wasSecured = modelData.secured;
-                                root.connectToNetwork(modelData.ssid, "");
-                            }
+                            if (netRow.modelData.inUse)
+                                root.disconnectWifi(netRow.modelData.ssid);
+                            else
+                                root.connectToNetwork(netRow.modelData.ssid, "", netRow.modelData.secured);
                         }
 
                         RowLayout {
@@ -404,32 +526,32 @@ Item {
                             spacing: Theme.spacing.sm
 
                             MaterialSymbol {
-                                icon: modelData.signal >= 75 ? "network_wifi"
-                                    : (modelData.signal >= 50 ? "network_wifi_3_bar"
-                                    : (modelData.signal >= 25 ? "network_wifi_2_bar" : "network_wifi_1_bar"))
+                                icon: netRow.modelData.signal >= 75 ? "network_wifi"
+                                    : (netRow.modelData.signal >= 50 ? "network_wifi_3_bar"
+                                    : (netRow.modelData.signal >= 25 ? "network_wifi_2_bar" : "network_wifi_1_bar"))
                                 iconSize: 16
-                                color: modelData.inUse ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
+                                color: netRow.modelData.inUse ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
-                                text: modelData.ssid
-                                color: modelData.inUse ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                                text: netRow.modelData.ssid
+                                color: netRow.modelData.inUse ? Theme.color.onSecondaryContainer : Theme.color.onSurface
                                 font.family: Theme.typography.labelLarge.family
                                 font.pixelSize: Theme.typography.labelLarge.size
-                                font.weight: modelData.inUse ? Font.Bold : Font.Medium
+                                font.weight: netRow.modelData.inUse ? Font.Bold : Font.Medium
                             }
 
                             MaterialSymbol {
-                                visible: modelData.secured && !modelData.inUse
+                                visible: netRow.modelData.secured && !netRow.modelData.inUse
                                 icon: "lock"
                                 iconSize: 13
                                 color: Theme.color.onSurfaceVariant
                             }
 
                             MaterialSymbol {
-                                visible: modelData.inUse
+                                visible: netRow.modelData.inUse
                                 icon: "check"
                                 iconSize: 16
                                 color: Theme.color.onSecondaryContainer

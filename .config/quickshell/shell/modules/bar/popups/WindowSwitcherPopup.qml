@@ -3,23 +3,28 @@ import QtQuick.Layouts
 import "../../../common"
 import "../../../common/components"
 import "../../../services"
+import "."
 
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 360
     readonly property string anchorSection: ConfigService.moduleSection("activeWindow") || "left"
     readonly property real anchorX: ShellState.activeWindowPillCenterX
 
     implicitHeight: winCol.implicitHeight + Theme.spacing.md * 2
 
-    property string searchQuery: ""
+    property int selectedIndex: 0
 
     onIsOpenChanged: {
-        if (!isOpen) {
-            root.searchQuery = "";
-            winSearch.text = "";
+        if (root.isOpen) {
+            HyprlandService.refreshToplevels();
+            root.selectedIndex = 0;
+            Qt.callLater(() => { if (root.isOpen && winSearch) winSearch.forceInputFocus(); });
+        } else {
+            winSearch.clear();
+            root.selectedIndex = 0;
         }
     }
 
@@ -27,7 +32,7 @@ Item {
         const raw = (HyprlandService.toplevels && HyprlandService.toplevels.values)
             ? HyprlandService.toplevels.values
             : [];
-        const q = root.searchQuery.trim().toLowerCase();
+        const q = winSearch.text.trim().toLowerCase();
         const out = [];
         for (let i = 0; i < raw.length; ++i) {
             const tl = raw[i];
@@ -49,8 +54,25 @@ Item {
                 isActive: isActive
             });
         }
-        out.sort((a, b) => (a.wsId - b.wsId) || (b.isActive - a.isActive));
+        out.sort((a, b) => {
+            const wa = a.wsId > 0 ? a.wsId : 99999;
+            const wb = b.wsId > 0 ? b.wsId : 99999;
+            return (wa - wb) || (b.isActive - a.isActive);
+        });
         return out;
+    }
+
+    onWindowListChanged: {
+        if (root.selectedIndex >= root.windowList.length)
+            root.selectedIndex = Math.max(0, root.windowList.length - 1);
+    }
+
+    function activateSelected() {
+        if (root.windowList.length === 0)
+            return;
+        const idx = Math.max(0, Math.min(root.windowList.length - 1, root.selectedIndex));
+        HyprlandService.focusWindow(root.windowList[idx].address);
+        ShellState.closeAllPopups();
     }
 
     ColumnLayout {
@@ -94,52 +116,17 @@ Item {
         }
 
         // Search input
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 34
-            radius: Theme.shape.full
-            color: Theme.color.surfaceContainerLow
-            border.width: winSearch.activeFocus ? 2 : 1
-            border.color: winSearch.activeFocus ? Theme.color.primary : Theme.withAlpha(Theme.color.outlineVariant, 0.45)
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.spacing.sm
-                anchors.rightMargin: Theme.spacing.xs
-                spacing: Theme.spacing.xs
-
-                MaterialSymbol {
-                    icon: "search"
-                    iconSize: 15
-                    color: Theme.color.onSurfaceVariant
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: winSearch.text.length === 0
-                        text: "Filter open windows..."
-                        color: Theme.withAlpha(Theme.color.onSurfaceVariant, 0.65)
-                        font.family: Theme.typography.bodySmall.family
-                        font.pixelSize: Theme.typography.bodySmall.size
-                    }
-
-                    TextInput {
-                        id: winSearch
-                        anchors.fill: parent
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: Theme.color.onSurface
-                        selectionColor: Theme.color.primaryContainer
-                        selectedTextColor: Theme.color.onPrimaryContainer
-                        font.family: Theme.typography.bodySmall.family
-                        font.pixelSize: Theme.typography.bodySmall.size
-                        clip: true
-                        onTextChanged: root.searchQuery = text
-                    }
-                }
+        PopupSearchField {
+            id: winSearch
+            placeholderText: "Filter open windows..."
+            onAccepted: root.activateSelected()
+            onMoveUp: {
+                if (root.windowList.length > 0)
+                    root.selectedIndex = Math.max(0, root.selectedIndex - 1);
+            }
+            onMoveDown: {
+                if (root.windowList.length > 0)
+                    root.selectedIndex = Math.min(root.windowList.length - 1, root.selectedIndex + 1);
             }
         }
 
@@ -153,7 +140,7 @@ Item {
 
             Text {
                 anchors.centerIn: parent
-                text: "No open windows"
+                text: winSearch.text.trim() !== "" ? "No matching windows" : "No open windows"
                 color: Theme.color.onSurfaceVariant
                 font.family: Theme.typography.bodySmall.family
                 font.pixelSize: Theme.typography.bodySmall.size
@@ -165,6 +152,7 @@ Item {
             visible: root.windowList.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(300, winListCol.implicitHeight)
+            contentWidth: width
             contentHeight: winListCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.DragOverBounds
@@ -178,19 +166,23 @@ Item {
                     model: root.windowList
 
                     delegate: ExpressiveSurface {
+                        id: winRow
                         required property var modelData
+                        required property int index
 
                         Layout.fillWidth: true
                         implicitHeight: 46
                         interactive: true
-                        active: modelData.isActive
+                        active: winRow.modelData.isActive
                         baseRadius: Theme.shape.medium
                         activeRadius: Theme.shape.medium
-                        surfaceColor: modelData.isActive ? Theme.color.secondaryContainer : Theme.color.surfaceContainerLow
-                        stateColor: modelData.isActive ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                        surfaceColor: winRow.modelData.isActive
+                            ? Theme.color.secondaryContainer
+                            : (winRow.index === root.selectedIndex ? Theme.color.surfaceContainerHigh : Theme.color.surfaceContainerLow)
+                        stateColor: winRow.modelData.isActive ? Theme.color.onSecondaryContainer : Theme.color.onSurface
 
                         onClicked: {
-                            HyprlandService.focusWindow(modelData.address);
+                            HyprlandService.focusWindow(winRow.modelData.address);
                             ShellState.closeAllPopups();
                         }
 
@@ -205,12 +197,12 @@ Item {
                                 implicitWidth: 24
                                 implicitHeight: 24
                                 radius: Theme.shape.small
-                                color: modelData.isActive ? Theme.color.primary : Theme.color.surfaceContainerHigh
+                                color: winRow.modelData.isActive ? Theme.color.primary : Theme.color.surfaceContainerHigh
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: modelData.wsId > 0 ? String(modelData.wsId) : "•"
-                                    color: modelData.isActive ? Theme.color.onPrimary : Theme.color.onSurfaceVariant
+                                    text: winRow.modelData.wsId > 0 ? String(winRow.modelData.wsId) : "•"
+                                    color: winRow.modelData.isActive ? Theme.color.onPrimary : Theme.color.onSurfaceVariant
                                     font.family: Theme.typography.labelSmall.family
                                     font.pixelSize: Theme.typography.labelSmall.size
                                     font.weight: Font.Bold
@@ -219,10 +211,10 @@ Item {
                             }
 
                             MaterialSymbol {
-                                icon: HyprlandService.iconForClass(modelData.cls)
+                                icon: HyprlandService.iconForClass(winRow.modelData.cls)
                                 iconSize: 16
-                                fill: modelData.isActive ? 1.0 : 0.0
-                                color: modelData.isActive ? Theme.color.onSecondaryContainer : Theme.color.primary
+                                fill: winRow.modelData.isActive ? 1.0 : 0.0
+                                color: winRow.modelData.isActive ? Theme.color.onSecondaryContainer : Theme.color.primary
                             }
 
                             ColumnLayout {
@@ -234,20 +226,20 @@ Item {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
-                                    text: modelData.title
-                                    color: modelData.isActive ? Theme.color.onSecondaryContainer : Theme.color.onSurface
+                                    text: winRow.modelData.title
+                                    color: winRow.modelData.isActive ? Theme.color.onSecondaryContainer : Theme.color.onSurface
                                     font.family: Theme.typography.labelLarge.family
                                     font.pixelSize: Theme.typography.labelLarge.size
-                                    font.weight: modelData.isActive ? Font.Bold : Font.Medium
+                                    font.weight: winRow.modelData.isActive ? Font.Bold : Font.Medium
                                 }
 
                                 Text {
-                                    visible: modelData.cls !== ""
+                                    visible: winRow.modelData.cls !== ""
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
-                                    text: modelData.cls
-                                    color: modelData.isActive
+                                    text: winRow.modelData.cls
+                                    color: winRow.modelData.isActive
                                         ? Theme.withAlpha(Theme.color.onSecondaryContainer, 0.75)
                                         : Theme.color.onSurfaceVariant
                                     font.family: Theme.typography.labelSmall.family
@@ -261,8 +253,8 @@ Item {
                                 sizeSpec: "xs"
                                 variant: "standard"
                                 icon: "close"
-                                contentColorOverride: modelData.isActive ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
-                                onClicked: HyprlandService.closeWindow(modelData.address)
+                                contentColorOverride: winRow.modelData.isActive ? Theme.color.onSecondaryContainer : "transparent"
+                                onClicked: HyprlandService.closeWindow(winRow.modelData.address)
                             }
                         }
                     }

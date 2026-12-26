@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import "../../common"
@@ -32,8 +31,8 @@ PanelWindow {
         anchors.rightMargin: Theme.spacing.barMarginHorizontal
 
         readonly property real sideMaxWidth: centerSection.implicitWidth > 0
-            ? Math.max(0, (barContainer.width - centerSection.implicitWidth) / 2 - Theme.spacing.sm)
-            : barContainer.width / 2
+            ? Math.max(0, (barContainer.width - centerSection.width) / 2 - Theme.spacing.sm)
+            : Math.max(0, barContainer.width / 2 - Theme.spacing.sm / 2)
 
         // Left Cluster
         BarSection {
@@ -51,21 +50,30 @@ PanelWindow {
         BarSection {
             id: centerSection
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, Math.max(0, barContainer.width * 0.5))
+            clip: implicitWidth > width
             moduleIds: (ConfigService.barModules && ConfigService.barModules.center) ? ConfigService.barModules.center : []
             screen: root.screen
             parentWindow: root
         }
 
-        // Right Cluster
-        BarSection {
-            id: rightSection
+        // Right Cluster (clips inner/leftmost pills first so rightmost status/menuButton remain visible)
+        Item {
+            id: rightClipper
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, barContainer.sideMaxWidth)
-            clip: implicitWidth > barContainer.sideMaxWidth
-            moduleIds: (ConfigService.barModules && ConfigService.barModules.right) ? ConfigService.barModules.right : []
-            screen: root.screen
-            parentWindow: root
+            width: Math.min(rightSection.implicitWidth, barContainer.sideMaxWidth)
+            height: rightSection.implicitHeight
+            clip: rightSection.implicitWidth > barContainer.sideMaxWidth
+
+            BarSection {
+                id: rightSection
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                moduleIds: (ConfigService.barModules && ConfigService.barModules.right) ? ConfigService.barModules.right : []
+                screen: root.screen
+                parentWindow: root
+            }
         }
     }
 }

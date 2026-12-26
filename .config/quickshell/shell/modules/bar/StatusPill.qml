@@ -26,6 +26,7 @@ ExpressiveSurface {
     outlineWidth: 1
 
     Behavior on implicitWidth {
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "fast" }
     }
 
@@ -36,13 +37,12 @@ ExpressiveSurface {
         default property alias content: btnRow.data
 
         readonly property bool menuOpen: ShellState.activeBarMenu === btn.menuId
-            && (!ShellState.activeMenuScreen || !QsWindow.window || ShellState.activeMenuScreen === QsWindow.window.screen)
+            && QsWindow.window !== null && ShellState.activeMenuScreen === QsWindow.window.screen
 
         function _syncAnchor() {
             if (btn.menuOpen)
                 ShellState.barMenuAnchorX = btn.mapToItem(null, btn.width / 2, 0).x;
         }
-        onXChanged: _syncAnchor()
         onWidthChanged: _syncAnchor()
 
         Layout.alignment: Qt.AlignVCenter
@@ -129,6 +129,8 @@ ExpressiveSurface {
             acceptWheel: true
 
             onWheelScrolled: wheel => {
+                if (wheel.angleDelta.y === 0)
+                    return;
                 const delta = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
                 AudioService.adjustVolume(delta, true);
             }
@@ -144,7 +146,7 @@ ExpressiveSurface {
             }
         }
 
-        // 4. Battery & Power button
+        // 5. Battery & Power button
         StatusItemButton {
             id: batteryBtn
             menuId: "battery"

@@ -23,6 +23,12 @@ Item {
             event.accepted = true;
         }
     }
+    Keys.onEnterPressed: event => {
+        if (root.enabled) {
+            root.toggled(!root.checked);
+            event.accepted = true;
+        }
+    }
     Keys.onSpacePressed: event => {
         if (root.enabled) {
             root.toggled(!root.checked);
@@ -61,6 +67,10 @@ Item {
             ColorAnim { speed: "short" }
         }
 
+        Behavior on border.color {
+            ColorAnim { speed: "short" }
+        }
+
         // 40dp Circular State Layer centered on the thumb
         Rectangle {
             id: thumbStateLayer
@@ -83,6 +93,7 @@ Item {
             }
 
             Behavior on opacity {
+                enabled: Theme.motion.enabled
                 EffectsSpring { speed: "fast" }
             }
         }
@@ -123,14 +134,17 @@ Item {
             }
 
             Behavior on x {
+                enabled: Theme.motion.enabled
                 SpatialSpring { speed: "fast" }
             }
 
             Behavior on width {
+                enabled: Theme.motion.enabled
                 SpatialSpring { speed: "fast" }
             }
 
             Behavior on height {
+                enabled: Theme.motion.enabled
                 SpatialSpring { speed: "fast" }
             }
 

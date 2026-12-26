@@ -13,7 +13,7 @@ ExpressiveSurface {
 
     readonly property bool isPlaying: root.player !== null && root.player.isPlaying
     readonly property bool menuOpen: ShellState.activeBarMenu === "media"
-        && (!ShellState.activeMenuScreen || !QsWindow.window || ShellState.activeMenuScreen === QsWindow.window.screen)
+        && QsWindow.window !== null && ShellState.activeMenuScreen === QsWindow.window.screen
     readonly property bool shouldShow: root.player !== null
 
     function _syncAnchor() {
@@ -21,13 +21,13 @@ ExpressiveSurface {
             ShellState.mediaPillCenterX = root.mapToItem(null, root.width / 2, 0).x;
     }
 
-    onXChanged: _syncAnchor()
     onWidthChanged: _syncAnchor()
 
     visible: root.shouldShow
     active: root.menuOpen
     interactive: true
     acceptWheel: true
+    acceptRightClick: true
     clip: true
 
     implicitHeight: Theme.spacing.pillHeight
@@ -55,11 +55,14 @@ ExpressiveSurface {
             root.player.togglePlaying();
     }
     onWheelScrolled: wheel => {
+        if (wheel.angleDelta.y === 0)
+            return;
         const delta = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
         AudioService.adjustVolume(delta, true);
     }
 
     Behavior on implicitWidth {
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "fast" }
     }
 
@@ -96,7 +99,7 @@ ExpressiveSurface {
                 anchors.fill: parent
                 source: (root.player && root.player.trackArtUrl) ? root.player.trackArtUrl : ""
                 radius: parent.radius
-                visible: status === Image.Ready
+                visible: miniArt.status === Image.Ready
             }
 
             MaterialSymbol {
@@ -109,7 +112,7 @@ ExpressiveSurface {
             }
         }
 
-        // Track title + artist
+        // Track title
         Text {
             Layout.fillWidth: true
             Layout.maximumWidth: 165
@@ -140,7 +143,7 @@ ExpressiveSurface {
             contentColorOverride: root.menuOpen ? Theme.color.onPrimaryContainer : (root.isPlaying ? Theme.color.primary : Theme.color.onSurface)
             disabled: !root.player || !root.player.canTogglePlaying
             onClicked: {
-                if (root.player)
+                if (root.player && root.player.canTogglePlaying)
                     root.player.togglePlaying();
             }
         }
@@ -155,7 +158,7 @@ ExpressiveSurface {
             contentColorOverride: root.subFgColor
             disabled: !root.player || !root.player.canGoNext
             onClicked: {
-                if (root.player)
+                if (root.player && root.player.canGoNext)
                     root.player.next();
             }
         }

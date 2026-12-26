@@ -20,7 +20,7 @@ ExpressiveSurface {
     property int size: root._spec.height
     property int iconSize: root.size === root._spec.height
         ? root._spec.iconSize
-        : (root.size >= 96 ? 32 : (root.size >= 56 ? 24 : 18))
+        : (root.size >= 136 ? 40 : (root.size >= 96 ? 32 : (root.size >= 56 ? 24 : 18)))
     property color containerColorOverride: "transparent"
     property color contentColorOverride: "transparent"
 
@@ -39,7 +39,7 @@ ExpressiveSurface {
     pressedRadius: root._pressedSpecRadius
 
     surfaceColor: {
-        if (root.disabled)
+        if (root._effectivelyDisabled)
             return root.variant === "standard" || root.variant === "outlined"
                 ? "transparent"
                 : Theme.withAlpha(Theme.color.onSurface, Theme.stateOpacity.disabledContainer);
@@ -73,7 +73,7 @@ ExpressiveSurface {
     }
 
     readonly property color contentColor: {
-        if (root.disabled)
+        if (root._effectivelyDisabled)
             return Theme.withAlpha(Theme.color.onSurface, Theme.stateOpacity.disabledContent);
         if (root.contentColorOverride.a > 0)
             return root.contentColorOverride;
@@ -103,7 +103,13 @@ ExpressiveSurface {
     }
 
     stateColor: root.contentColor
-    outlineColor: (root.variant === "outlined" && !root.active) ? Theme.color.outlineVariant : "transparent"
+    outlineColor: {
+        if (root.variant !== "outlined" || root.active)
+            return "transparent";
+        return root._effectivelyDisabled
+            ? Theme.withAlpha(Theme.color.onSurface, Theme.stateOpacity.disabledContainer)
+            : Theme.color.outlineVariant;
+    }
     outlineWidth: (root.variant === "outlined" && !root.active) ? 1 : 0
 
     MaterialSymbol {

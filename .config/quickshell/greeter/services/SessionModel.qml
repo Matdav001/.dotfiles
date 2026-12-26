@@ -7,12 +7,14 @@ import Quickshell.Io
 Singleton {
     id: root
 
+    readonly property string defaultSessionName: "Hyprland"
+
     property ListModel sessions: ListModel {}
     property int selectedIndex: 0
 
     readonly property string selectedName: {
         if (root.sessions.count === 0 || root.selectedIndex < 0 || root.selectedIndex >= root.sessions.count)
-            return "Hyprland";
+            return root.defaultSessionName;
         return root.sessions.get(root.selectedIndex).name;
     }
 
@@ -29,48 +31,76 @@ Singleton {
             root.selectedIndex = index;
     }
 
+    function _stripFieldCodes(execStr) {
+        return execStr.replace(/\s+%[fFuUdDnNickvm]/g, "").trim();
+    }
+
     function selectedCommandList() {
         if (root.sessions.count === 0 || root.selectedIndex < 0 || root.selectedIndex >= root.sessions.count)
-            return ["Hyprland"];
-        const execStr = root.sessions.get(root.selectedIndex).exec || "Hyprland";
-        return ["sh", "-c", execStr];
+            return [root.defaultSessionName];
+        const raw = root.sessions.get(root.selectedIndex).exec || root.defaultSessionName;
+        const execStr = root._stripFieldCodes(raw) || root.defaultSessionName;
+        return ["sh", "-c", "exec " + execStr];
     }
 
     function selectedEnvironmentList() {
         const sType = root.selectedType.toLowerCase();
-        return [
-            "XDG_SESSION_TYPE=" + sType
-        ];
+        const env = ["XDG_SESSION_TYPE=" + sType];
+        if (root.sessions.count > 0 && root.selectedIndex >= 0 && root.selectedIndex < root.sessions.count) {
+            const dn = (root.sessions.get(root.selectedIndex).desktopNames || "").trim();
+            if (dn !== "") {
+                const first = dn.split(";")[0].trim();
+                env.push("XDG_CURRENT_DESKTOP=" + dn.replace(/;/g, ":").replace(/:$/, ""));
+                if (first !== "")
+                    env.push("XDG_SESSION_DESKTOP=" + first);
+            }
+        }
+        return env;
     }
 
-    // Parse /usr/share/wayland-sessions/*.desktop and /usr/share/xsessions/*.desktop
+    // Properly parse [Desktop Entry] sections using tab delimiter
     Process {
         id: discoverProc
         command: [
-            "sh", "-c",
-            "for f in /usr/share/wayland-sessions/*.desktop /usr/share/xsessions/*.desktop; do " +
-            "[ -f \"$f\" ] || continue; " +
-            "type='Wayland'; case \"$f\" in *xsessions*) type='X11';; esac; " +
-            "name=$(grep -m1 '^Name=' \"$f\" | cut -d= -f2-); " +
-            "exec=$(grep -m1 '^Exec=' \"$f\" | cut -d= -f2-); " +
-            "[ -n \"$name\" ] && [ -n \"$exec\" ] && printf '%s|%s|%s\\n' \"$type\" \"$name\" \"$exec\"; " +
-            "done"
+            "python3", "-c",
+            "import glob, os, shutil, configparser\n"
+            + "for base, stype in (('/usr/share/wayland-sessions', 'Wayland'), ('/usr/share/xsessions', 'X11')):\n"
+            + "    for path in sorted(glob.glob(os.path.join(base, '*.desktop'))):\n"
+            + "        cp = configparser.ConfigParser(interpolation=None)\n"
+            + "        try:\n"
+            + "            cp.read(path, encoding='utf-8')\n"
+            + "        except Exception:\n"
+            + "            continue\n"
+            + "        if not cp.has_section('Desktop Entry'):\n"
+            + "            continue\n"
+            + "        sec = cp['Desktop Entry']\n"
+            + "        if sec.get('Hidden', '').lower() == 'true' or sec.get('NoDisplay', '').lower() == 'true':\n"
+            + "            continue\n"
+            + "        try_exec = sec.get('TryExec', '').strip()\n"
+            + "        if try_exec and not shutil.which(try_exec):\n"
+            + "            continue\n"
+            + "        name = sec.get('Name', '').replace('\\t', ' ').strip()\n"
+            + "        exec_cmd = sec.get('Exec', '').replace('\\t', ' ').strip()\n"
+            + "        desktop_names = sec.get('DesktopNames', '').replace('\\t', ' ').strip()\n"
+            + "        if name and exec_cmd:\n"
+            + "            print(f'{stype}\\t{name}\\t{exec_cmd}\\t{desktop_names}')\n"
         ]
 
-        onStarted: root.sessions.clear()
+        onStarted: {
+            root.sessions.clear();
+            root.selectedIndex = 0;
+        }
 
         stdout: SplitParser {
             onRead: line => {
-                const parts = line.trim().split("|");
+                const parts = line.split("\t");
                 if (parts.length < 3)
                     return;
-                const sType = parts[0];
-                const sName = parts[1];
-                const sExec = parts.slice(2).join("|");
                 root.sessions.append({
-                    "sessionType": sType,
-                    "name": sName,
-                    "exec": sExec
+                    "sessionType": parts[0].trim(),
+                    "name": parts[1].trim(),
+                    "exec": parts[2].trim(),
+                    "desktopNames": parts.length >= 4 ? parts[3].trim() : ""
                 });
             }
         }
@@ -79,13 +109,15 @@ Singleton {
             if (root.sessions.count === 0) {
                 root.sessions.append({
                     "sessionType": "Wayland",
-                    "name": "Hyprland",
-                    "exec": "Hyprland"
+                    "name": root.defaultSessionName,
+                    "exec": root.defaultSessionName,
+                    "desktopNames": root.defaultSessionName
                 });
             }
-            // Prefer Hyprland by default if present
+            const pref = root.defaultSessionName.toLowerCase();
+            root.selectedIndex = 0;
             for (let i = 0; i < root.sessions.count; ++i) {
-                if (root.sessions.get(i).name.toLowerCase().includes("hyprland")) {
+                if (root.sessions.get(i).name.toLowerCase().includes(pref)) {
                     root.selectedIndex = i;
                     break;
                 }

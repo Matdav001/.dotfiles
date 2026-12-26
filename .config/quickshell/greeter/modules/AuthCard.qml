@@ -7,8 +7,6 @@ import "../services"
 ExpressiveSurface {
     id: root
 
-    readonly property alias passwordFocused: pwdField.inputFocused
-
     function focusPassword() {
         pwdField.focusInput();
     }
@@ -23,6 +21,7 @@ ExpressiveSurface {
     outlineWidth: 1
 
     Behavior on implicitHeight {
+        enabled: root.layoutReady && UserModel.loaded && Theme.motion.enabled
         SpatialSpring { speed: "default" }
     }
 
@@ -63,7 +62,11 @@ ExpressiveSurface {
 
         // User Carousel Selector
         UserCarousel {
-            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            onUserSelected: {
+                pwdField.clear();
+                pwdField.focusInput();
+            }
         }
 
         // Password Input Pill

@@ -7,28 +7,34 @@ import ".."
 Item {
     id: root
 
-    property real value: 0.5          // Normalized 0.0 .. 1.0
+    property real value: 0.5          // Current value in [from, to]
     property real from: 0.0
     property real to: 1.0
+    property real stepSize: 0.0       // 0 = automatic 5% step for keyboard/wheel
     property bool live: true
+    property bool acceptWheel: true
     property bool wavy: false
     property bool playing: false
+
+    readonly property real _step: root.stepSize > 0
+        ? root.stepSize
+        : (root.to > root.from ? (root.to - root.from) * 0.05 : 0.05)
+
+    property real _dragValue: root.value
 
     activeFocusOnTab: root.enabled
     Accessible.role: Accessible.Slider
 
     Keys.onLeftPressed: event => {
-        if (!root.enabled)
+        if (!root.enabled || root.to <= root.from)
             return;
-        const step = (root.to - root.from) * 0.05;
-        root.moved(Math.max(root.from, Math.min(root.to, root.value - step)));
+        root.moved(Math.max(root.from, Math.min(root.to, root.value - root._step)));
         event.accepted = true;
     }
     Keys.onRightPressed: event => {
-        if (!root.enabled)
+        if (!root.enabled || root.to <= root.from)
             return;
-        const step = (root.to - root.from) * 0.05;
-        root.moved(Math.max(root.from, Math.min(root.to, root.value + step)));
+        root.moved(Math.max(root.from, Math.min(root.to, root.value + root._step)));
         event.accepted = true;
     }
 
@@ -47,7 +53,7 @@ Item {
         to: Math.PI * 2
         duration: 1600
         loops: Animation.Infinite
-        running: root.wavy && root.playing && root.visible && Theme.motion.enabled
+        running: root.wavy && root.playing && wavyTrackCanvas.visible && Theme.motion.enabled
     }
 
     property int trackHeight: Theme.components.slider.trackHeight
@@ -59,10 +65,11 @@ Item {
 
     signal moved(real newValue)
 
+    readonly property real _displayValue: (dragArea.pressed && !root.live) ? root._dragValue : root.value
     readonly property real normalizedValue: {
         if (root.to <= root.from)
             return 0.0;
-        return Math.max(0.0, Math.min(1.0, (root.value - root.from) / (root.to - root.from)));
+        return Math.max(0.0, Math.min(1.0, (root._displayValue - root.from) / (root.to - root.from)));
     }
 
     readonly property bool pressed: dragArea.pressed
@@ -70,6 +77,19 @@ Item {
 
     implicitWidth: 200
     implicitHeight: root.handleHeight
+
+    on_WavePhaseChanged: wavyTrackCanvas._repaint()
+    on_WaveAmpChanged: wavyTrackCanvas._repaint()
+    onActiveTrackColorChanged: wavyTrackCanvas._repaint()
+    onEnabledChanged: wavyTrackCanvas._repaint()
+    onTrackHeightChanged: wavyTrackCanvas._repaint()
+
+    Connections {
+        target: Theme
+        function onModeChanged() {
+            wavyTrackCanvas._repaint();
+        }
+    }
 
     Item {
         id: trackContainer
@@ -119,19 +139,13 @@ Item {
             visible: root.wavy && width > 2
             antialiasing: true
 
-            property real phaseWatch: root._wavePhase
-            property real ampWatch: root._waveAmp
-            property color colorWatch: root.activeTrackColor
-            property bool enabledWatch: root.enabled
             function _repaint() {
-                if (root.wavy && root.visible && width > 2)
+                if (root.wavy && visible && width > 2 && height > 0)
                     requestPaint();
             }
-            onPhaseWatchChanged: _repaint()
-            onAmpWatchChanged: _repaint()
-            onColorWatchChanged: _repaint()
-            onEnabledWatchChanged: _repaint()
+
             onWidthChanged: _repaint()
+            onHeightChanged: _repaint()
             onVisibleChanged: _repaint()
 
             onPaint: {
@@ -215,9 +229,20 @@ Item {
             height: thumb.height + 6
             radius: width / 2
             color: root.thumbColor
-            opacity: !root.enabled ? 0.0 : (root.pressed ? Theme.stateOpacity.pressed : ((root.hovered || root.activeFocus) ? Theme.stateOpacity.hover : 0.0))
+            opacity: {
+                if (!root.enabled)
+                    return 0.0;
+                if (root.pressed)
+                    return Theme.stateOpacity.pressed;
+                if (root.activeFocus)
+                    return Theme.stateOpacity.focus;
+                if (root.hovered)
+                    return Theme.stateOpacity.hover;
+                return 0.0;
+            }
 
             Behavior on opacity {
+                enabled: Theme.motion.enabled
                 EffectsSpring { speed: "fast" }
             }
         }
@@ -234,6 +259,7 @@ Item {
                 : Theme.withAlpha(Theme.color.onSurface, Theme.stateOpacity.disabledContent)
 
             Behavior on width {
+                enabled: Theme.motion.enabled
                 SpatialSpring { speed: "fast" }
             }
         }
@@ -246,26 +272,40 @@ Item {
         hoverEnabled: true
         cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 
-        function updateFromMouse(mouseX) {
-            if (width <= 0)
-                return;
+        function mapMouseX(mouseX) {
+            if (width <= 0 || root.to <= root.from)
+                return root.value;
             const clampedRatio = Math.max(0.0, Math.min(1.0, mouseX / width));
-            const mapped = root.from + clampedRatio * (root.to - root.from);
-            root.moved(mapped);
+            return root.from + clampedRatio * (root.to - root.from);
         }
 
-        onPressed: mouse => updateFromMouse(mouse.x)
+        onPressed: mouse => {
+            root.forceActiveFocus();
+            const mapped = mapMouseX(mouse.x);
+            root._dragValue = mapped;
+            if (root.live)
+                root.moved(mapped);
+        }
         onPositionChanged: mouse => {
-            if (pressed && root.live)
-                updateFromMouse(mouse.x);
+            if (!pressed)
+                return;
+            const mapped = mapMouseX(mouse.x);
+            root._dragValue = mapped;
+            if (root.live)
+                root.moved(mapped);
         }
         onReleased: mouse => {
+            const mapped = mapMouseX(mouse.x);
+            root._dragValue = mapped;
             if (!root.live)
-                updateFromMouse(mouse.x);
+                root.moved(mapped);
         }
         onWheel: wheel => {
-            const step = (root.to - root.from) * 0.05;
-            const delta = wheel.angleDelta.y > 0 ? step : -step;
+            if (!root.acceptWheel || !root.enabled || root.to <= root.from || wheel.angleDelta.y === 0) {
+                wheel.accepted = false;
+                return;
+            }
+            const delta = wheel.angleDelta.y > 0 ? root._step : -root._step;
             const next = Math.max(root.from, Math.min(root.to, root.value + delta));
             root.moved(next);
             wheel.accepted = true;

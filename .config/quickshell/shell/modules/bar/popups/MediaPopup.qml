@@ -8,7 +8,7 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 360
     readonly property string anchorSection: ConfigService.moduleSection("media") || "left"
     readonly property real anchorX: ShellState.mediaPillCenterX
@@ -111,27 +111,22 @@ Item {
                 model: root.playerList.length
 
                 delegate: ExpressiveSurface {
+                    id: playerChip
                     required property int index
-                    readonly property var p: root.playerList[index]
-                    readonly property bool isSelected: root.activePlayer === p
+                    readonly property var p: root.playerList[playerChip.index]
+                    readonly property bool isSelected: root.activePlayer === playerChip.p
 
                     interactive: true
-                    active: isSelected
+                    active: playerChip.isSelected
                     implicitHeight: 28
                     implicitWidth: chipRow.implicitWidth + Theme.spacing.md
 
                     baseRadius: Theme.shape.full
                     activeRadius: Theme.shape.small
-                    surfaceColor: isSelected ? Theme.color.secondaryContainer : Theme.color.surfaceContainerHigh
-                    stateColor: isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
+                    surfaceColor: playerChip.isSelected ? Theme.color.secondaryContainer : Theme.color.surfaceContainerHigh
+                    stateColor: playerChip.isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
 
-                    onClicked: {
-                        if (p) {
-                            ShellState.lastActivePlayer = p;
-                            if (p.identity)
-                                ShellState.lastActiveIdentity = p.identity;
-                        }
-                    }
+                    onClicked: ShellState.selectMediaPlayer(playerChip.p)
 
                     RowLayout {
                         id: chipRow
@@ -139,15 +134,15 @@ Item {
                         spacing: Theme.spacing.xs
 
                         MaterialSymbol {
-                            icon: (p && p.isPlaying) ? "play_arrow" : "music_note"
+                            icon: (playerChip.p && playerChip.p.isPlaying) ? "play_arrow" : "music_note"
                             iconSize: 14
                             fill: 1.0
-                            color: isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
+                            color: playerChip.isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
                         }
 
                         Text {
-                            text: (p && p.identity) ? p.identity : ("Player " + (index + 1))
-                            color: isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
+                            text: (playerChip.p && playerChip.p.identity) ? playerChip.p.identity : ("Player " + (playerChip.index + 1))
+                            color: playerChip.isSelected ? Theme.color.onSecondaryContainer : Theme.color.onSurfaceVariant
                             font.family: Theme.typography.labelSmall.family
                             font.pixelSize: Theme.typography.labelSmall.size
                             font.weight: Font.DemiBold
@@ -187,7 +182,7 @@ Item {
                     anchors.fill: parent
                     source: (root.activePlayer && root.activePlayer.trackArtUrl) ? root.activePlayer.trackArtUrl : ""
                     radius: parent.radius
-                    visible: status === Image.Ready
+                    visible: subArt.status === Image.Ready
                 }
 
                 MaterialSymbol {
@@ -266,6 +261,8 @@ Item {
                 trackHeight: 4
                 handleHeight: 20
                 wavy: true
+                live: false
+                enabled: progressCol.hasLength && root.activePlayer !== null && root.activePlayer.canSeek
                 opacity: progressCol.hasLength ? 1.0 : 0.45
                 playing: root.isOpen && root.activePlayer !== null && root.activePlayer.isPlaying
                 value: {

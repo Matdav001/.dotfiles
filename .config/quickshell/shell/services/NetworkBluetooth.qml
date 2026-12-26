@@ -11,6 +11,7 @@ Singleton {
     property bool wifiEnabled: true
     property bool wifiConnected: false
     property string wifiSsid: "Disconnected"
+    property string wifiDeviceName: ""
     property int wifiStrength: 0
     property bool ethernetConnected: false
     property string ipAddress: ""
@@ -19,9 +20,15 @@ Singleton {
     readonly property BluetoothAdapter btAdapter: Bluetooth.defaultAdapter
     readonly property bool btAvailable: root.btAdapter !== null
     readonly property bool btEnabled: root.btAdapter ? root.btAdapter.enabled : false
+    readonly property bool btBusy: root.btAdapter !== null && (
+        root.btAdapter.state === BluetoothAdapterState.Enabling
+        || root.btAdapter.state === BluetoothAdapterState.Disabling
+    )
+    readonly property bool btBlocked: root.btAdapter !== null
+        && root.btAdapter.state === BluetoothAdapterState.Blocked
 
     readonly property var _btConnectedDevices: {
-        const list = Bluetooth.devices ? Bluetooth.devices.values : [];
+        const list = (root.btAdapter && root.btAdapter.devices) ? root.btAdapter.devices.values : [];
         const out = [];
         for (let i = 0; i < list.length; ++i) {
             if (list[i] && list[i].connected)
@@ -31,9 +38,6 @@ Singleton {
     }
 
     readonly property int btConnectedCount: root._btConnectedDevices.length
-    readonly property string btDeviceName: root._btConnectedDevices.length > 0
-        ? (root._btConnectedDevices[0].name || root._btConnectedDevices[0].deviceName || "Connected")
-        : ""
 
     readonly property string networkIcon: {
         if (root.ethernetConnected)
@@ -61,8 +65,26 @@ Singleton {
 
     Component.onCompleted: refresh()
 
+    onWifiEnabledChanged: {
+        if (!root.wifiEnabled) {
+            root.wifiConnected = false;
+            root.wifiSsid = "Off";
+            root.wifiStrength = 0;
+        } else if (!root.wifiConnected && root.wifiSsid === "Off") {
+            root.wifiSsid = "Disconnected";
+        }
+    }
+
+    Connections {
+        target: ShellState
+        function onActiveBarMenuChanged() {
+            if (ShellState.activeBarMenu === "network" && !nmIpProc.running)
+                nmIpProc.running = true;
+        }
+    }
+
     // Split nmcli -t line respecting escaped colons (\:)
-    function _splitNmcli(line) {
+    function splitNmcli(line) {
         const out = [];
         let cur = "";
         for (let i = 0; i < line.length; ++i) {
@@ -85,7 +107,7 @@ Singleton {
             nmStatusProc.running = true;
         if (!nmWifiRadioProc.running)
             nmWifiRadioProc.running = true;
-        if (!nmIpProc.running)
+        if (ShellState.activeBarMenu === "network" && !nmIpProc.running)
             nmIpProc.running = true;
     }
 
@@ -99,14 +121,17 @@ Singleton {
     }
 
     function toggleBluetooth() {
-        if (root.btAdapter) {
-            root.btAdapter.enabled = !root.btAdapter.enabled;
-        }
+        if (!root.btAdapter || root.btBusy || root.btBlocked)
+            return;
+        if (root.btAdapter.enabled && root.btAdapter.discovering)
+            root.btAdapter.discovering = false;
+        root.btAdapter.enabled = !root.btAdapter.enabled;
     }
 
     Process {
         id: nmWifiRadioProc
         command: ["nmcli", "radio", "wifi"]
+        environment: ({ LC_ALL: "C" })
         stdout: SplitParser {
             onRead: line => {
                 if (!wifiToggleProc.running)
@@ -117,33 +142,44 @@ Singleton {
 
     Process {
         id: nmStatusProc
-        command: ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"]
+        command: ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]
+        environment: ({ LC_ALL: "C" })
         property bool foundWifi: false
         property bool foundEth: false
         property string foundSsid: ""
+        property string foundWifiDev: ""
         onStarted: {
             foundWifi = false;
             foundEth = false;
             foundSsid = "";
+            foundWifiDev = "";
         }
         stdout: SplitParser {
             onRead: line => {
-                const parts = root._splitNmcli(line.trim());
-                if (parts.length < 3)
+                const parts = root.splitNmcli(line.trim());
+                if (parts.length < 4)
                     return;
-                const devType = parts[0];
-                const state = parts[1];
-                const conn = parts.slice(2).join(":");
-                if (devType === "ethernet" && state === "connected") {
+                const devName = parts[0];
+                const devType = parts[1];
+                const state = parts[2];
+                const conn = parts.slice(3).join(":");
+                const isConnected = state === "connected" || state.startsWith("connected ");
+                if (devType === "ethernet" && isConnected) {
                     nmStatusProc.foundEth = true;
-                } else if (devType === "wifi" && state === "connected") {
-                    nmStatusProc.foundWifi = true;
-                    nmStatusProc.foundSsid = conn || "Wi-Fi";
+                } else if (devType === "wifi") {
+                    if (!nmStatusProc.foundWifiDev)
+                        nmStatusProc.foundWifiDev = devName;
+                    if (isConnected) {
+                        nmStatusProc.foundWifi = true;
+                        nmStatusProc.foundWifiDev = devName;
+                        nmStatusProc.foundSsid = conn || "Wi-Fi";
+                    }
                 }
             }
         }
         onExited: {
             root.ethernetConnected = foundEth;
+            root.wifiDeviceName = foundWifiDev;
             root.wifiConnected = foundWifi;
             if (foundWifi) {
                 root.wifiSsid = foundSsid;
@@ -159,34 +195,37 @@ Singleton {
     Process {
         id: nmSignalProc
         command: ["nmcli", "-t", "-f", "IN-USE,SIGNAL", "device", "wifi", "list", "--rescan", "no"]
+        environment: ({ LC_ALL: "C" })
         property int bestSignal: -1
         onStarted: bestSignal = -1
         stdout: SplitParser {
             onRead: line => {
-                const parts = root._splitNmcli(line.trim());
+                const parts = root.splitNmcli(line.trim());
                 if (parts.length >= 2 && parts[0] === "*") {
                     const sig = parseInt(parts[1], 10);
-                    if (Number.isFinite(sig))
-                        nmSignalProc.bestSignal = Math.max(0, Math.min(100, sig));
+                    if (Number.isFinite(sig)) {
+                        const clamped = Math.max(0, Math.min(100, sig));
+                        nmSignalProc.bestSignal = Math.max(nmSignalProc.bestSignal, clamped);
+                    }
                 }
             }
         }
         onExited: {
-            if (bestSignal >= 0)
-                root.wifiStrength = bestSignal;
+            root.wifiStrength = bestSignal >= 0 ? bestSignal : 0;
         }
     }
 
     Process {
         id: nmIpProc
-        command: ["sh", "-c", "ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | head -n 1 | cut -d/ -f1"]
+        command: ["ip", "-4", "route", "get", "1.1.1.1"]
+        environment: ({ LC_ALL: "C" })
         property string foundIp: ""
         onStarted: foundIp = ""
         stdout: SplitParser {
             onRead: line => {
-                const s = line.trim();
-                if (s && !nmIpProc.foundIp)
-                    nmIpProc.foundIp = s;
+                const m = line.match(/\bsrc\s+(\d+\.\d+\.\d+\.\d+)\b/);
+                if (m && m[1] && !nmIpProc.foundIp)
+                    nmIpProc.foundIp = m[1];
             }
         }
         onExited: root.ipAddress = foundIp
@@ -194,14 +233,49 @@ Singleton {
 
     Process {
         id: wifiToggleProc
+        environment: ({ LC_ALL: "C" })
         onExited: root.refresh()
     }
 
     Timer {
-        id: refreshTimer
-        interval: 6000
-        running: true
-        repeat: true
+        id: monitorDebounce
+        interval: 400
+        repeat: false
         onTriggered: root.refresh()
+    }
+
+    Process {
+        id: nmMonitorProc
+        running: true
+        command: ["nmcli", "monitor"]
+        environment: ({ LC_ALL: "C" })
+        stdout: SplitParser {
+            onRead: () => {
+                monitorDebounce.restart();
+            }
+        }
+        onExited: nmMonitorRestart.restart()
+    }
+
+    Timer {
+        id: nmMonitorRestart
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!nmMonitorProc.running)
+                nmMonitorProc.running = true;
+        }
+    }
+
+    // Slow fallback poll only for Wi-Fi signal strength while connected
+    Timer {
+        id: signalTimer
+        interval: 20000
+        running: root.wifiConnected
+        repeat: true
+        onTriggered: {
+            if (!nmSignalProc.running)
+                nmSignalProc.running = true;
+        }
     }
 }

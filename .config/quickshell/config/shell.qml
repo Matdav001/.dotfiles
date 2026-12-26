@@ -17,8 +17,10 @@ ShellRoot {
         color: Theme.color.surface
 
         onVisibleChanged: {
-            if (!visible)
+            if (!visible) {
+                ConfigService.flushSync();
                 Qt.quit();
+            }
         }
 
         SettingsView {

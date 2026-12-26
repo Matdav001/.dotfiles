@@ -40,6 +40,14 @@ ClippingRectangle {
         rippleFadeOut.restart();
     }
 
+    onDisabledChanged: {
+        if (root.disabled) {
+            rippleExpand.stop();
+            rippleFadeOut.stop();
+            rippleCircle.opacity = 0.0;
+        }
+    }
+
     // 1. Hover / Focus / Press State Layer Tint
     Rectangle {
         id: hoverTint
@@ -58,6 +66,7 @@ ClippingRectangle {
         }
 
         Behavior on opacity {
+            enabled: Theme.motion.enabled
             EffectsSpring { speed: "fast" }
         }
     }
@@ -80,7 +89,7 @@ ClippingRectangle {
             target: rippleCircle
             property: "diameter"
             to: root.maxRippleRadius * 2
-            duration: Theme.motion.enabled ? Theme.components.ripple.expandDuration : 0
+            duration: Theme.components.ripple.expandDuration
             easing.type: Easing.OutCubic
         }
 
@@ -89,8 +98,9 @@ ClippingRectangle {
             target: rippleCircle
             property: "opacity"
             to: 0.0
-            duration: Theme.motion.enabled ? Theme.components.ripple.fadeOutDuration : 0
+            duration: Theme.components.ripple.fadeOutDuration
             easing.type: Easing.OutQuad
+            onStopped: rippleExpand.stop()
         }
     }
 }

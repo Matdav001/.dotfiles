@@ -7,35 +7,18 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string configDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/quickshell"
-    readonly property string configPath: configDir + "/config.json"
+    readonly property string configDir: {
+        const xdg = Quickshell.env("XDG_CONFIG_HOME");
+        if (xdg)
+            return xdg + "/quickshell";
+        const home = Quickshell.env("HOME");
+        return home ? (home + "/.config/quickshell") : "";
+    }
+    readonly property string configPath: configDir !== "" ? (configDir + "/config.json") : ""
 
     // =========================================================================
     // PERSISTENT SHELL & GREETER SETTINGS
     // =========================================================================
-
-    // Appearance
-    property string themeMode: "dark"              // "dark" | "light"
-    property string matugenPath: ""                // "" = default ~/.cache/matugen/colors.json
-    property string greeterWallpaper: ""           // "" = ambient gradient only
-    property string fontFamilySans: "Adwaita Sans"
-    property string fontFamilyMono: "JetBrainsMono Nerd Font"
-
-    // Motion
-    property bool motionEnabled: true
-    property string motionScheme: "expressive"     // "expressive" | "standard"
-
-    // Top Bar
-    property int barHeight: 40
-    property int barMarginTop: 6
-    property int barMarginHorizontal: 10
-    property int pillHeight: 32
-    property int workspaceCount: 7
-    property var barModules: ({
-        left: ["workspaces", "activeWindow", "media"],
-        center: ["clock"],
-        right: ["systemTray", "status", "menuButton"]
-    })
 
     readonly property var availableBarModules: [
         { id: "launcher", label: "App Launcher", icon: "apps", description: "Rofi-style application launcher, calculator, and runner" },
@@ -43,34 +26,11 @@ Singleton {
         { id: "activeWindow", label: "Active Window", icon: "web_asset", description: "Current focused window icon, submap, and title" },
         { id: "media", label: "Media Player", icon: "music_note", description: "MPRIS track info and inline playback controls" },
         { id: "clock", label: "Clock & Date", icon: "schedule", description: "Date and tabular time with calendar submenu" },
-        { id: "systemTray", label: "System Tray", icon: "apps", description: "Background app tray icons and menus" },
+        { id: "systemTray", label: "System Tray", icon: "widgets", description: "Background app tray icons and menus" },
         { id: "quickButtons", label: "Quick Buttons", icon: "bolt", description: "DND, theme toggle, settings, and power menu" },
         { id: "status", label: "Status Controls", icon: "tune", description: "Notifications, network, bluetooth, volume, and battery" },
         { id: "menuButton", label: "Control Center Menu", icon: "arch", description: "Arch icon button to open the Control Center" }
     ]
-
-    readonly property var _defaultBarModules: ({
-        left: ["workspaces", "activeWindow", "media"],
-        center: ["clock"],
-        right: ["systemTray", "status", "menuButton"]
-    })
-
-    // Clock & Status
-    property bool clockShowSeconds: false
-    property bool clockUse24Hour: true
-    property bool showUnreadBadge: true
-    property bool showBatteryPercent: true
-    property int osdTimeoutMs: 1800
-    property string osdPosition: "bottom"          // "bottom" | "top" | "top-right"
-    property int osdMargin: 24
-
-    // Notifications
-    property bool dndEnabled: false
-    property int maxNotificationPopups: 4
-    property int notificationTimeoutMs: 4500
-    property bool criticalBypassDnd: true
-
-    property bool _savePending: false
 
     readonly property var _defaults: ({
         themeMode: "dark",
@@ -103,21 +63,69 @@ Singleton {
         criticalBypassDnd: true
     })
 
+    // Appearance
+    property string themeMode: _defaults.themeMode                 // "dark" | "light"
+    property string matugenPath: _defaults.matugenPath             // "" = default ~/.cache/matugen/colors.json
+    property string greeterWallpaper: _defaults.greeterWallpaper   // "" = ambient gradient only
+    property string fontFamilySans: _defaults.fontFamilySans
+    property string fontFamilyMono: _defaults.fontFamilyMono
+
+    // Motion
+    property bool motionEnabled: _defaults.motionEnabled
+    property string motionScheme: _defaults.motionScheme           // "expressive" | "standard"
+
+    // Top Bar
+    property int barHeight: _defaults.barHeight
+    property int barMarginTop: _defaults.barMarginTop
+    property int barMarginHorizontal: _defaults.barMarginHorizontal
+    property int pillHeight: _defaults.pillHeight
+    property int workspaceCount: _defaults.workspaceCount
+    property var barModules: _cloneBarModules(_defaults.barModules)
+
+    // Clock & Status
+    property bool clockShowSeconds: _defaults.clockShowSeconds
+    property bool clockUse24Hour: _defaults.clockUse24Hour
+    property bool showUnreadBadge: _defaults.showUnreadBadge
+    property bool showBatteryPercent: _defaults.showBatteryPercent
+    property int osdTimeoutMs: _defaults.osdTimeoutMs
+    property string osdPosition: _defaults.osdPosition             // "bottom" | "top" | "top-right"
+    property int osdMargin: _defaults.osdMargin
+
+    // Notifications
+    property bool dndEnabled: _defaults.dndEnabled
+    property int maxNotificationPopups: _defaults.maxNotificationPopups
+    property int notificationTimeoutMs: _defaults.notificationTimeoutMs
+    property bool criticalBypassDnd: _defaults.criticalBypassDnd
+
+    property bool _dirty: false
+    property string _lastSerialized: ""
+
     FileView {
         id: configFile
         path: root.configPath
-        watchChanges: true
+        atomicWrites: true
+        watchChanges: root.configPath !== ""
         printErrors: false
 
         onFileChanged: reload()
-        onLoaded: root._applyJson(text())
+        onLoaded: {
+            const content = text();
+            if (root._dirty || saveTimer.running || content === root._lastSerialized)
+                return;
+            root._applyJson(content);
+        }
         onLoadFailed: error => {
-            // Create default config file on first run only if missing
+            if (root.configPath === "")
+                return;
             if (error === FileViewError.FileNotFound)
                 root.saveNow();
             else
                 console.warn("[ConfigService] Failed to load config.json:", error);
         }
+    }
+
+    function _hasOwn(obj, key) {
+        return obj !== null && obj !== undefined && Object.prototype.hasOwnProperty.call(obj, key);
     }
 
     function _barModulesEqual(a, b) {
@@ -138,43 +146,110 @@ Singleton {
         return true;
     }
 
+    function _isValidModuleId(moduleId) {
+        if (typeof moduleId !== "string")
+            return false;
+        for (let i = 0; i < root.availableBarModules.length; ++i) {
+            if (root.availableBarModules[i].id === moduleId)
+                return true;
+        }
+        return false;
+    }
+
+    function _sanitizeInt(val, minVal, maxVal, fallback) {
+        if (typeof val !== "number" || !Number.isFinite(val))
+            return fallback;
+        return Math.max(minVal, Math.min(maxVal, Math.round(val)));
+    }
+
+    function _sanitizeSetting(key, val, effectiveBarHeight) {
+        switch (key) {
+        case "themeMode":
+            return (val === "dark" || val === "light") ? val : root.themeMode;
+        case "matugenPath":
+        case "greeterWallpaper":
+            return typeof val === "string" ? val : root[key];
+        case "fontFamilySans":
+        case "fontFamilyMono":
+            return (typeof val === "string" && val.trim() !== "") ? val.trim() : root[key];
+        case "motionEnabled":
+        case "clockShowSeconds":
+        case "clockUse24Hour":
+        case "showUnreadBadge":
+        case "showBatteryPercent":
+        case "dndEnabled":
+        case "criticalBypassDnd":
+            return typeof val === "boolean" ? val : root[key];
+        case "motionScheme":
+            return (val === "expressive" || val === "standard") ? val : root.motionScheme;
+        case "osdPosition":
+            return (val === "bottom" || val === "top" || val === "top-right") ? val : root.osdPosition;
+        case "barHeight":
+            return root._sanitizeInt(val, 30, 60, root.barHeight);
+        case "pillHeight": {
+            const maxPill = Math.min(44, effectiveBarHeight);
+            return root._sanitizeInt(val, 24, maxPill, Math.min(root.pillHeight, maxPill));
+        }
+        case "barMarginTop":
+            return root._sanitizeInt(val, 0, 24, root.barMarginTop);
+        case "barMarginHorizontal":
+            return root._sanitizeInt(val, 0, 32, root.barMarginHorizontal);
+        case "workspaceCount":
+            return root._sanitizeInt(val, 3, 12, root.workspaceCount);
+        case "osdTimeoutMs":
+            return root._sanitizeInt(val, 500, 6000, root.osdTimeoutMs);
+        case "osdMargin":
+            return root._sanitizeInt(val, 4, 64, root.osdMargin);
+        case "maxNotificationPopups":
+            return root._sanitizeInt(val, 1, 8, root.maxNotificationPopups);
+        case "notificationTimeoutMs":
+            return root._sanitizeInt(val, 1000, 15000, root.notificationTimeoutMs);
+        case "barModules":
+            if (val && typeof val === "object" && !Array.isArray(val))
+                return root._sanitizeBarModules(val);
+            return root._cloneBarModules(root.barModules);
+        default:
+            return val;
+        }
+    }
+
     function _applyJson(raw) {
         if (!raw || raw.trim() === "")
             return;
         try {
             const parsed = JSON.parse(raw);
-            if (typeof parsed.themeMode === "string" && (parsed.themeMode === "dark" || parsed.themeMode === "light"))
-                root.themeMode = parsed.themeMode;
-            if (typeof parsed.matugenPath === "string")
-                root.matugenPath = parsed.matugenPath;
-            if (typeof parsed.greeterWallpaper === "string")
-                root.greeterWallpaper = parsed.greeterWallpaper;
-            if (typeof parsed.fontFamilySans === "string" && parsed.fontFamilySans.trim() !== "")
-                root.fontFamilySans = parsed.fontFamilySans;
-            if (typeof parsed.fontFamilyMono === "string" && parsed.fontFamilyMono.trim() !== "")
-                root.fontFamilyMono = parsed.fontFamilyMono;
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                console.warn("[ConfigService] Ignoring non-object config.json root");
+                return;
+            }
 
-            if (typeof parsed.motionEnabled === "boolean")
-                root.motionEnabled = parsed.motionEnabled;
-            if (typeof parsed.motionScheme === "string" && (parsed.motionScheme === "expressive" || parsed.motionScheme === "standard"))
-                root.motionScheme = parsed.motionScheme;
+            if (root._hasOwn(parsed, "barHeight"))
+                root.barHeight = root._sanitizeSetting("barHeight", parsed.barHeight, root.barHeight);
+            if (root._hasOwn(parsed, "pillHeight"))
+                root.pillHeight = root._sanitizeSetting("pillHeight", parsed.pillHeight, root.barHeight);
+            else if (root.pillHeight > Math.min(44, root.barHeight))
+                root.pillHeight = Math.min(44, root.barHeight);
 
-            if (typeof parsed.barHeight === "number")
-                root.barHeight = Math.max(30, Math.min(60, Math.round(parsed.barHeight)));
-            if (typeof parsed.barMarginTop === "number")
-                root.barMarginTop = Math.max(0, Math.min(24, Math.round(parsed.barMarginTop)));
-            if (typeof parsed.barMarginHorizontal === "number")
-                root.barMarginHorizontal = Math.max(0, Math.min(32, Math.round(parsed.barMarginHorizontal)));
-            if (typeof parsed.pillHeight === "number")
-                root.pillHeight = Math.max(24, Math.min(root.barHeight, Math.min(48, Math.round(parsed.pillHeight))));
-            if (typeof parsed.workspaceCount === "number")
-                root.workspaceCount = Math.max(1, Math.min(12, Math.round(parsed.workspaceCount)));
-            if (parsed.barModules && typeof parsed.barModules === "object") {
+            const simpleKeys = [
+                "themeMode", "matugenPath", "greeterWallpaper", "fontFamilySans", "fontFamilyMono",
+                "motionEnabled", "motionScheme",
+                "barMarginTop", "barMarginHorizontal", "workspaceCount",
+                "clockShowSeconds", "clockUse24Hour", "showUnreadBadge", "showBatteryPercent",
+                "osdTimeoutMs", "osdPosition", "osdMargin",
+                "dndEnabled", "maxNotificationPopups", "notificationTimeoutMs", "criticalBypassDnd"
+            ];
+            for (let i = 0; i < simpleKeys.length; ++i) {
+                const k = simpleKeys[i];
+                if (root._hasOwn(parsed, k))
+                    root[k] = root._sanitizeSetting(k, parsed[k], root.barHeight);
+            }
+
+            if (root._hasOwn(parsed, "barModules") && parsed.barModules && typeof parsed.barModules === "object" && !Array.isArray(parsed.barModules)) {
                 const sanitized = root._sanitizeBarModules(parsed.barModules);
                 if (!root._barModulesEqual(sanitized, root.barModules))
                     root.barModules = sanitized;
-            } else {
-                const migrated = root._cloneBarModules(root._defaultBarModules);
+            } else if (!root._hasOwn(parsed, "barModules")) {
+                const migrated = root._cloneBarModules(root._defaults.barModules);
                 const hidden = {};
                 if (parsed.showActiveWindow === false)
                     hidden["activeWindow"] = true;
@@ -190,29 +265,7 @@ Singleton {
                 if (!root._barModulesEqual(migrated, root.barModules))
                     root.barModules = migrated;
             }
-
-            if (typeof parsed.clockShowSeconds === "boolean")
-                root.clockShowSeconds = parsed.clockShowSeconds;
-            if (typeof parsed.clockUse24Hour === "boolean")
-                root.clockUse24Hour = parsed.clockUse24Hour;
-            if (typeof parsed.showUnreadBadge === "boolean")
-                root.showUnreadBadge = parsed.showUnreadBadge;
-            if (typeof parsed.showBatteryPercent === "boolean")
-                root.showBatteryPercent = parsed.showBatteryPercent;
-            if (typeof parsed.osdTimeoutMs === "number")
-                root.osdTimeoutMs = Math.max(600, Math.min(5000, Math.round(parsed.osdTimeoutMs)));
-            if (typeof parsed.osdPosition === "string" && (parsed.osdPosition === "bottom" || parsed.osdPosition === "top" || parsed.osdPosition === "top-right"))
-                root.osdPosition = parsed.osdPosition;
-            if (typeof parsed.osdMargin === "number")
-                root.osdMargin = Math.max(4, Math.min(120, Math.round(parsed.osdMargin)));
-            if (typeof parsed.dndEnabled === "boolean")
-                root.dndEnabled = parsed.dndEnabled;
-            if (typeof parsed.maxNotificationPopups === "number")
-                root.maxNotificationPopups = Math.max(1, Math.min(8, Math.round(parsed.maxNotificationPopups)));
-            if (typeof parsed.notificationTimeoutMs === "number")
-                root.notificationTimeoutMs = Math.max(1500, Math.min(15000, Math.round(parsed.notificationTimeoutMs)));
-            if (typeof parsed.criticalBypassDnd === "boolean")
-                root.criticalBypassDnd = parsed.criticalBypassDnd;
+            root._lastSerialized = root._serialize();
         } catch (e) {
             console.warn("[ConfigService] Failed to parse config.json:", e);
         }
@@ -257,10 +310,6 @@ Singleton {
     }
 
     function _sanitizeBarModules(raw) {
-        const validIds = {};
-        for (let i = 0; i < root.availableBarModules.length; ++i)
-            validIds[root.availableBarModules[i].id] = true;
-
         const seen = {};
         const out = { left: [], center: [], right: [] };
         const sections = ["left", "center", "right"];
@@ -269,7 +318,7 @@ Singleton {
             const list = Array.isArray(raw[sec]) ? raw[sec] : [];
             for (let i = 0; i < list.length; ++i) {
                 const id = list[i];
-                if (typeof id === "string" && validIds[id] && !seen[id]) {
+                if (root._isValidModuleId(id) && !seen[id]) {
                     seen[id] = true;
                     out[sec].push(id);
                 }
@@ -305,62 +354,94 @@ Singleton {
         return { section: "", index: -1 };
     }
 
+    function _scheduleSave() {
+        if (root.configPath === "")
+            return;
+        root._dirty = true;
+        saveTimer.restart();
+    }
+
     function setModuleSection(moduleId, targetSection) {
+        if (!root._isValidModuleId(moduleId)) {
+            console.warn("[ConfigService] Ignoring unknown bar module id:", moduleId);
+            return;
+        }
+        if (targetSection !== "" && targetSection !== "left" && targetSection !== "center" && targetSection !== "right") {
+            console.warn("[ConfigService] Ignoring invalid bar section:", targetSection);
+            return;
+        }
+        if (root.moduleSection(moduleId) === targetSection)
+            return;
+
         const next = root._cloneBarModules(root.barModules);
         const sections = ["left", "center", "right"];
         for (let s = 0; s < sections.length; ++s) {
             const sec = sections[s];
             next[sec] = next[sec].filter(id => id !== moduleId);
         }
-        if (targetSection === "left" || targetSection === "center" || targetSection === "right")
+        if (targetSection !== "")
             next[targetSection].push(moduleId);
         root.barModules = next;
-        saveTimer.restart();
+        root._scheduleSave();
     }
 
     function moveModule(moduleId, delta) {
+        const step = Math.trunc(delta);
+        if (!Number.isFinite(step) || step === 0)
+            return;
         const info = root.moduleIndex(moduleId);
         if (info.section === "" || info.index === -1)
             return;
         const next = root._cloneBarModules(root.barModules);
         const arr = next[info.section];
-        const targetIdx = info.index + delta;
+        const targetIdx = info.index + step;
         if (targetIdx < 0 || targetIdx >= arr.length)
             return;
         const tmp = arr[targetIdx];
         arr[targetIdx] = arr[info.index];
         arr[info.index] = tmp;
         root.barModules = next;
-        saveTimer.restart();
+        root._scheduleSave();
     }
 
     function resetBarModules() {
-        root.barModules = root._cloneBarModules(root._defaultBarModules);
-        saveTimer.restart();
+        root.barModules = root._cloneBarModules(root._defaults.barModules);
+        root._scheduleSave();
     }
 
     function setSetting(key, value) {
-        if (typeof key !== "string" || !(key in root._defaults)) {
+        if (typeof key !== "string" || !root._hasOwn(root._defaults, key)) {
             console.warn("[ConfigService] Ignoring unknown setting key:", key);
             return;
         }
-        let nextVal = value;
-        if (key === "barHeight" && typeof nextVal === "number") {
-            nextVal = Math.max(30, Math.min(60, Math.round(nextVal)));
-            if (root.pillHeight > nextVal)
-                root.pillHeight = nextVal;
-        } else if (key === "pillHeight" && typeof nextVal === "number") {
-            nextVal = Math.max(24, Math.min(root.barHeight, Math.min(48, Math.round(nextVal))));
+        let changed = false;
+        let nextVal = root._sanitizeSetting(key, value, root.barHeight);
+        if (key === "barHeight") {
+            const maxPill = Math.min(44, nextVal);
+            if (root.pillHeight > maxPill) {
+                root.pillHeight = maxPill;
+                changed = true;
+            }
         }
-        if (root[key] === nextVal)
-            return;
-        root[key] = nextVal;
-        saveTimer.restart();
+        if (key === "barModules") {
+            if (!root._barModulesEqual(root.barModules, nextVal)) {
+                root.barModules = nextVal;
+                changed = true;
+            }
+        } else if (root[key] !== nextVal) {
+            root[key] = nextVal;
+            changed = true;
+        }
+        if (changed)
+            root._scheduleSave();
     }
 
     function resetDefaults() {
+        saveTimer.stop();
         const d = root._defaults;
         for (const k in d) {
+            if (!root._hasOwn(d, k))
+                continue;
             if (k === "barModules")
                 root.barModules = root._cloneBarModules(d[k]);
             else
@@ -370,18 +451,21 @@ Singleton {
     }
 
     function saveNow() {
-        if (writeProc.running) {
-            root._savePending = true;
+        if (root.configPath === "")
             return;
-        }
-        writeProc.command = [
-            "sh", "-c",
-            "mkdir -p \"$(dirname \"$1\")\" && tmp=\"$1.$$.tmp\" && printf '%s' \"$2\" > \"$tmp\" && mv -f \"$tmp\" \"$1\"",
-            "_",
-            root.configPath,
-            root._serialize()
-        ];
-        writeProc.running = true;
+        const serialized = root._serialize();
+        root._lastSerialized = serialized;
+        root._dirty = false;
+        configFile.setText(serialized);
+    }
+
+    function flushSync() {
+        if (root.configPath === "")
+            return;
+        saveTimer.stop();
+        if (root._dirty)
+            root.saveNow();
+        configFile.waitForJob();
     }
 
     Timer {
@@ -389,17 +473,5 @@ Singleton {
         interval: 150
         repeat: false
         onTriggered: root.saveNow()
-    }
-
-    Process {
-        id: writeProc
-        onExited: code => {
-            if (code !== 0)
-                console.warn("[ConfigService] Failed to write config.json, exit code:", code);
-            if (root._savePending) {
-                root._savePending = false;
-                root.saveNow();
-            }
-        }
     }
 }

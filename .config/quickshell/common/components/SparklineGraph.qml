@@ -24,6 +24,8 @@ Item {
     onMaxValueChanged: _repaint()
     onMaxPointsChanged: _repaint()
     onGridColorChanged: _repaint()
+    onWidthChanged: _repaint()
+    onHeightChanged: _repaint()
     onVisibleChanged: _repaint()
 
     Canvas {
@@ -41,7 +43,7 @@ Item {
                 return;
 
             // Subtle horizontal reference grid lines (25%, 50%, 75%)
-            ctx.strokeStyle = Theme.withAlpha(Theme.color.outlineVariant, 0.25);
+            ctx.strokeStyle = Theme.withAlpha(root.gridColor, 0.25);
             ctx.lineWidth = 1;
             for (let g = 1; g <= 3; ++g) {
                 const gy = Math.round(h * (g / 4)) + 0.5;
@@ -51,22 +53,29 @@ Item {
                 ctx.stroke();
             }
 
-            const pts = root.values || [];
-            if (pts.length === 0)
+            if (!Array.isArray(root.values) || root.values.length === 0)
                 return;
 
-            const padY = 4;
-            const usableH = Math.max(4, h - padY * 2);
             const slots = Math.max(2, root.maxPoints);
-            const stepX = w / (slots - 1);
-            const startX = w - (pts.length - 1) * stepX;
+            const pts = root.values.length > slots
+                ? root.values.slice(root.values.length - slots)
+                : root.values;
+
+            const padY = 4;
+            const padRight = 3;
+            const usableW = Math.max(1, w - padRight);
+            const usableH = Math.max(4, h - padY * 2);
+            const stepX = usableW / (slots - 1);
+            const startX = usableW - (pts.length - 1) * stepX;
 
             function ptX(i) {
                 return startX + i * stepX;
             }
             function ptY(v) {
+                const num = Number(v);
+                const safe = Number.isFinite(num) ? num : 0;
                 const denom = root.maxValue > 0 ? root.maxValue : 1;
-                const ratio = Math.max(0, Math.min(1, v / denom));
+                const ratio = Math.max(0, Math.min(1, safe / denom));
                 return h - padY - ratio * usableH;
             }
 
@@ -75,7 +84,7 @@ Item {
             if (pts.length === 1) {
                 const y0 = ptY(pts[0]);
                 ctx.moveTo(0, y0);
-                ctx.lineTo(w, y0);
+                ctx.lineTo(usableW, y0);
             } else {
                 ctx.moveTo(ptX(0), ptY(pts[0]));
                 for (let i = 1; i < pts.length; ++i) {
@@ -109,10 +118,10 @@ Item {
             }
 
             // Latest point indicator dot
-            const lastX = pts.length === 1 ? w : ptX(pts.length - 1);
+            const lastX = pts.length === 1 ? usableW : ptX(pts.length - 1);
             const lastY = ptY(pts[pts.length - 1]);
             ctx.beginPath();
-            ctx.arc(lastX - 1.5, lastY, 3, 0, Math.PI * 2);
+            ctx.arc(lastX, lastY, 3, 0, Math.PI * 2);
             ctx.fillStyle = root.lineColor;
             ctx.fill();
         }

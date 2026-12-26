@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import "../../../common"
 import "../../../common/components"
 import "../../../services"
@@ -8,7 +7,7 @@ import "../../../services"
 Item {
     id: root
 
-    property bool isOpen: true
+    property bool isOpen: false
     readonly property int popupWidth: 268
     readonly property string anchorSection: ConfigService.moduleSection("quickButtons") || "right"
     readonly property real anchorX: ShellState.powerBtnCenterX
@@ -31,7 +30,8 @@ Item {
         onTriggered: root.pendingAction = ""
     }
 
-    function triggerPowerAction(actionId, cmd, requireConfirm) {
+    function triggerPowerAction(actionId) {
+        const requireConfirm = actionId !== "lock";
         if (requireConfirm && root.pendingAction !== actionId) {
             root.pendingAction = actionId;
             confirmResetTimer.restart();
@@ -40,7 +40,7 @@ Item {
         root.pendingAction = "";
         confirmResetTimer.stop();
         ShellState.closeAllPopups();
-        Quickshell.execDetached(cmd);
+        SystemActionsService.executePowerAction(actionId);
     }
 
     ColumnLayout {
@@ -84,35 +84,30 @@ Item {
         }
 
         Repeater {
-            model: [
-                { id: "lock", label: "Lock Screen", icon: "lock", cmd: ["loginctl", "lock-session"], confirm: false, danger: false },
-                { id: "suspend", label: "Suspend", icon: "bedtime", cmd: ["systemctl", "suspend"], confirm: true, danger: false },
-                { id: "logout", label: "Log Out", icon: "logout", cmd: ["hyprctl", "dispatch", "hl.dsp.exit()"], confirm: true, danger: false },
-                { id: "reboot", label: "Reboot", icon: "restart_alt", cmd: ["systemctl", "reboot"], confirm: true, danger: true },
-                { id: "poweroff", label: "Power Off", icon: "power_settings_new", cmd: ["systemctl", "poweroff"], confirm: true, danger: true }
-            ]
+            model: SystemActionsService.powerActions
 
             delegate: ExpressiveSurface {
+                id: actionRow
                 required property var modelData
-                readonly property bool isPending: root.pendingAction === modelData.id
+                readonly property bool isPending: root.pendingAction === actionRow.modelData.id
 
                 Layout.fillWidth: true
                 implicitHeight: 42
                 interactive: true
-                active: isPending
+                active: actionRow.isPending
 
                 baseRadius: Theme.shape.large
                 activeRadius: Theme.shape.small
                 pressedRadius: Theme.shape.small
 
-                surfaceColor: isPending
-                    ? (modelData.danger ? Theme.color.errorContainer : Theme.color.primaryContainer)
+                surfaceColor: actionRow.isPending
+                    ? (actionRow.modelData.danger ? Theme.color.errorContainer : Theme.color.primaryContainer)
                     : "transparent"
-                stateColor: isPending
-                    ? (modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer)
+                stateColor: actionRow.isPending
+                    ? (actionRow.modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer)
                     : Theme.color.onSurface
 
-                onClicked: root.triggerPowerAction(modelData.id, modelData.cmd, modelData.confirm)
+                onClicked: root.triggerPowerAction(actionRow.modelData.id)
 
                 RowLayout {
                     anchors.fill: parent
@@ -121,13 +116,13 @@ Item {
                     spacing: Theme.spacing.md
 
                     MaterialSymbol {
-                        icon: modelData.icon
+                        icon: actionRow.modelData.icon
                         iconSize: 19
-                        fill: isPending ? 1.0 : 0.0
+                        fill: actionRow.isPending ? 1.0 : 0.0
                         color: {
-                            if (isPending)
-                                return modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer;
-                            if (modelData.danger)
+                            if (actionRow.isPending)
+                                return actionRow.modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer;
+                            if (actionRow.modelData.danger)
                                 return Theme.color.error;
                             return Theme.color.onSurfaceVariant;
                         }
@@ -135,15 +130,15 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: isPending ? ("Confirm " + modelData.label + "?") : modelData.label
+                        text: actionRow.isPending ? ("Confirm " + actionRow.modelData.label + "?") : actionRow.modelData.label
                         color: {
-                            if (isPending)
-                                return modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer;
+                            if (actionRow.isPending)
+                                return actionRow.modelData.danger ? Theme.color.onErrorContainer : Theme.color.onPrimaryContainer;
                             return Theme.color.onSurface;
                         }
                         font.family: Theme.typography.labelLarge.family
                         font.pixelSize: Theme.typography.labelLarge.size
-                        font.weight: isPending ? Font.Bold : Font.Medium
+                        font.weight: actionRow.isPending ? Font.Bold : Font.Medium
                     }
                 }
             }

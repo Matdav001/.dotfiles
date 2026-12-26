@@ -2,22 +2,26 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.UPower
 
 Singleton {
     id: root
 
     readonly property UPowerDevice device: UPower.displayDevice
-    readonly property bool available: root.device !== null && root.device.isLaptopBattery && root.device.isPresent
+    readonly property bool available: root.device !== null && root.device.ready && root.device.isLaptopBattery && root.device.isPresent
     readonly property int percentage: {
         if (!root.available)
             return 100;
-        // Quickshell UPowerDevice.percentage is normalized 0.0..1.0
-        const raw = Math.max(0.0, Math.min(1.0, root.device.percentage));
-        return Math.round(raw * 100);
+        const v = root.device.percentage;
+        if (!Number.isFinite(v))
+            return 100;
+        return Math.round(Math.max(0.0, Math.min(1.0, v)) * 100);
     }
 
-    readonly property bool charging: {
+    readonly property bool charging: root.available && root.device.state === UPowerDeviceState.Charging
+    readonly property bool fullyCharged: root.available && root.device.state === UPowerDeviceState.FullyCharged
+    readonly property bool pluggedIn: {
         if (!root.available)
             return false;
         return root.device.state === UPowerDeviceState.Charging
@@ -25,14 +29,28 @@ Singleton {
             || root.device.state === UPowerDeviceState.PendingCharge;
     }
 
-    readonly property bool lowBattery: root.available && !root.charging && root.percentage <= 20
-    readonly property bool criticalBattery: root.available && !root.charging && root.percentage <= 10
+    readonly property string statusText: {
+        if (!root.available)
+            return "AC Power";
+        if (root.fullyCharged)
+            return "Fully Charged";
+        if (root.charging)
+            return "Charging";
+        if (root.pluggedIn)
+            return "Plugged In";
+        return "Discharging";
+    }
+
+    readonly property bool lowBattery: root.available && !root.pluggedIn && root.percentage <= 20
+    readonly property bool criticalBattery: root.available && !root.pluggedIn && root.percentage <= 10
 
     readonly property string batteryIcon: {
         if (!root.available)
             return "power";
-        if (root.charging)
+        if (root.charging || root.fullyCharged)
             return "battery_charging_full";
+        if (root.pluggedIn)
+            return "power";
         if (root.percentage >= 95)
             return "battery_full";
         if (root.percentage >= 80)
@@ -53,8 +71,10 @@ Singleton {
     readonly property string timeRemainingText: {
         if (!root.available)
             return "AC Power";
-        if (root.device.state === UPowerDeviceState.FullyCharged)
+        if (root.fullyCharged)
             return "Fully Charged";
+        if (root.pluggedIn && !root.charging)
+            return "Plugged In";
         const seconds = root.charging ? root.device.timeToFull : root.device.timeToEmpty;
         if (!seconds || seconds <= 0)
             return root.charging ? "Charging" : (root.percentage + "%");
@@ -68,8 +88,8 @@ Singleton {
         return prefix + mins + "m";
     }
 
-    // Power Profiles integration
-    readonly property bool powerProfilesAvailable: PowerProfiles !== null && PowerProfiles !== undefined
+    // Power Profiles integration (probed via D-Bus once on startup)
+    property bool powerProfilesAvailable: false
     readonly property int powerProfile: root.powerProfilesAvailable ? PowerProfiles.profile : PowerProfile.Balanced
     readonly property string powerProfileName: {
         switch (root.powerProfile) {
@@ -95,6 +115,14 @@ Singleton {
         }
     }
 
+    function setPowerProfile(profile) {
+        if (!root.powerProfilesAvailable)
+            return;
+        if (profile === PowerProfile.Performance && !PowerProfiles.hasPerformanceProfile)
+            return;
+        PowerProfiles.profile = profile;
+    }
+
     function cyclePowerProfile() {
         if (!root.powerProfilesAvailable)
             return;
@@ -107,6 +135,21 @@ Singleton {
                 PowerProfiles.profile = PowerProfile.PowerSaver;
         } else {
             PowerProfiles.profile = PowerProfile.PowerSaver;
+        }
+    }
+
+    Process {
+        id: ppdProbeProc
+        running: true
+        command: [
+            "busctl", "--system", "get-property",
+            "org.freedesktop.UPower.PowerProfiles",
+            "/org/freedesktop/UPower/PowerProfiles",
+            "org.freedesktop.UPower.PowerProfiles",
+            "ActiveProfile"
+        ]
+        onExited: code => {
+            root.powerProfilesAvailable = (code === 0);
         }
     }
 }

@@ -18,35 +18,46 @@ ExpressiveSurface {
     readonly property int currentWsId: (hyprMonitor && hyprMonitor.activeWorkspace)
         ? hyprMonitor.activeWorkspace.id
         : HyprlandService.activeWorkspaceId
-    readonly property int _maxOccupiedWsId: {
-        const model = HyprlandService.workspaces;
-        if (!model || !model.values)
-            return 0;
-        const list = model.values;
-        let maxId = 0;
-        for (let i = 0; i < list.length; ++i) {
-            if (list[i] && list[i].id > maxId)
-                maxId = list[i].id;
-        }
-        return maxId;
-    }
-    readonly property int _slotCount: Math.max(root.workspaceCount, root.currentWsId, root._maxOccupiedWsId)
-    readonly property real _contentWidth: root._slotCount * root._dotSize
-        + (root._activeWidth - root._dotSize)
-        + Math.max(0, root._slotCount - 1) * root._slotSpacing
 
-    // Helper to check if a workspace ID currently exists in Hyprland.workspaces
-    function isWorkspaceOccupied(wsId) {
+    readonly property var _occupiedMap: {
+        const map = {};
         const model = HyprlandService.workspaces;
         if (!model || !model.values)
-            return false;
+            return map;
         const list = model.values;
         for (let i = 0; i < list.length; ++i) {
-            if (list[i] && list[i].id === wsId)
-                return true;
+            if (list[i] && list[i].id > 0)
+                map[list[i].id] = true;
         }
-        return false;
+        return map;
     }
+
+    readonly property var _workspaceIds: {
+        const seen = {};
+        const ids = [];
+        const baseCount = Math.max(1, Math.min(16, root.workspaceCount));
+        for (let i = 1; i <= baseCount; ++i) {
+            seen[i] = true;
+            ids.push(i);
+        }
+        const occ = root._occupiedMap;
+        for (const k in occ) {
+            const id = parseInt(k, 10);
+            if (Number.isInteger(id) && id > 0 && !seen[id]) {
+                seen[id] = true;
+                ids.push(id);
+            }
+        }
+        if (root.currentWsId > 0 && !seen[root.currentWsId])
+            ids.push(root.currentWsId);
+        ids.sort((a, b) => a - b);
+        return ids.slice(0, 16);
+    }
+
+    readonly property bool _hasActiveSlot: root._workspaceIds.indexOf(root.currentWsId) !== -1
+    readonly property real _contentWidth: root._workspaceIds.length * root._dotSize
+        + (root._hasActiveSlot ? (root._activeWidth - root._dotSize) : 0)
+        + Math.max(0, root._workspaceIds.length - 1) * root._slotSpacing
 
     implicitHeight: Theme.spacing.pillHeight
     implicitWidth: root._contentWidth + Theme.spacing.md * 2
@@ -58,6 +69,7 @@ ExpressiveSurface {
     interactive: false
 
     Behavior on implicitWidth {
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "fast" }
     }
 
@@ -79,24 +91,26 @@ ExpressiveSurface {
         spacing: root._slotSpacing
 
         Repeater {
-            model: root._slotCount
+            model: root._workspaceIds
 
             delegate: Item {
                 id: wsDelegate
-                required property int index
-                readonly property int wsId: index + 1
+                required property int modelData
+                readonly property int wsId: modelData
                 readonly property bool isActive: root.currentWsId === wsId
-                readonly property bool isOccupied: root.isWorkspaceOccupied(wsId)
+                readonly property bool isOccupied: Boolean(root._occupiedMap[wsId])
 
                 height: root._activeHeight
                 width: isActive ? root._activeWidth : root._dotSize
                 scale: pillMouse.pressed ? 0.9 : 1.0
 
                 Behavior on width {
+                    enabled: Theme.motion.enabled
                     SpatialSpring { speed: "fast" }
                 }
 
                 Behavior on scale {
+                    enabled: Theme.motion.enabled
                     SpatialSpring { speed: "fast" }
                 }
 
@@ -108,6 +122,7 @@ ExpressiveSurface {
                     radius: height / 2
 
                     Behavior on height {
+                        enabled: Theme.motion.enabled
                         SpatialSpring { speed: "fast" }
                     }
 
@@ -135,6 +150,7 @@ ExpressiveSurface {
                         font.features: Theme.typography.tabularNums
 
                         Behavior on opacity {
+                            enabled: Theme.motion.enabled
                             EffectsSpring { speed: "fast" }
                         }
                     }

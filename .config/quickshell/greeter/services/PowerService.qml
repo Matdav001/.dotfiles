@@ -11,7 +11,7 @@ Singleton {
 
     function requestAction(action) {
         if (root.pendingAction === action) {
-            executeAction(action);
+            root.executeAction(action);
         } else {
             root.pendingAction = action;
             resetTimer.restart();
@@ -26,6 +26,8 @@ Singleton {
     function executeAction(action) {
         root.pendingAction = "";
         resetTimer.stop();
+        if (powerProc.running)
+            return;
         switch (action) {
         case "suspend":
             powerProc.command = ["systemctl", "suspend"];
@@ -44,6 +46,10 @@ Singleton {
 
     Process {
         id: powerProc
+        onExited: code => {
+            if (code !== 0)
+                GreeterService.errorMessage = "Power action failed (exit " + code + ")";
+        }
     }
 
     Timer {

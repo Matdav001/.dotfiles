@@ -13,7 +13,7 @@ ExpressiveSurface {
     clip: true
 
     implicitHeight: Theme.spacing.pillHeight
-    implicitWidth: visible ? (btnRow.implicitWidth + Theme.spacing.xs * 2 + 2) : 0
+    implicitWidth: btnRow.implicitWidth + Theme.spacing.xs * 2 + 2
 
     baseRadius: Theme.shape.full
     surfaceColor: Theme.color.surfaceContainerLow
@@ -21,13 +21,14 @@ ExpressiveSurface {
     outlineWidth: 1
 
     Behavior on implicitWidth {
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "fast" }
     }
 
     RowLayout {
         id: btnRow
         anchors.centerIn: parent
-        spacing: 2
+        spacing: Theme.spacing.xxs
 
         // Do Not Disturb quick toggle
         ExpressiveIconButton {
@@ -73,13 +74,12 @@ ExpressiveSurface {
         ExpressiveIconButton {
             id: powerBtn
             readonly property bool menuOpen: ShellState.activeBarMenu === "power"
-                && (!ShellState.activeMenuScreen || !QsWindow.window || ShellState.activeMenuScreen === QsWindow.window.screen)
+                && QsWindow.window !== null && ShellState.activeMenuScreen === QsWindow.window.screen
 
             function _syncAnchor() {
                 if (powerBtn.menuOpen)
                     ShellState.powerBtnCenterX = powerBtn.mapToItem(null, powerBtn.width / 2, 0).x;
             }
-            onXChanged: _syncAnchor()
             onWidthChanged: _syncAnchor()
 
             Layout.alignment: Qt.AlignVCenter

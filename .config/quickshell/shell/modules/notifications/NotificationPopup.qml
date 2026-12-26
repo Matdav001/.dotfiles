@@ -42,10 +42,10 @@ PanelWindow {
         anchors.top: parent.top
         anchors.right: parent.right
         width: 364
-        height: contentHeight
+        height: Math.min(contentHeight, Math.max(120, (root.screen ? root.screen.height : 900) - 96))
         spacing: Theme.spacing.sm
-        interactive: false
-        clip: false
+        interactive: contentHeight > height
+        clip: contentHeight > height
         model: NotificationService.popupModel
 
         displaced: Transition {
@@ -75,9 +75,9 @@ PanelWindow {
             required property string timestamp
 
             property bool _entered: false
-            Component.onCompleted: Qt.callLater(() => { toastSlot._entered = true; })
+            Component.onCompleted: Qt.callLater(() => { if (toastSlot) toastSlot._entered = true; })
 
-            width: toastList.width
+            width: ListView.view ? ListView.view.width : 0
             height: card.implicitHeight
 
             NotificationCard {
@@ -98,12 +98,15 @@ PanelWindow {
                 transformOrigin: Item.TopRight
 
                 Behavior on x {
+                    enabled: Theme.motion.enabled
                     SpatialSpring { speed: "fast" }
                 }
                 Behavior on opacity {
+                    enabled: Theme.motion.enabled
                     EffectsSpring { speed: "fast" }
                 }
                 Behavior on scale {
+                    enabled: Theme.motion.enabled
                     SpatialSpring { speed: "fast" }
                 }
 

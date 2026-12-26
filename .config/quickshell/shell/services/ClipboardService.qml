@@ -8,9 +8,13 @@ Singleton {
     id: root
 
     readonly property int maxItems: 40
+    readonly property int maxEntryBytes: 262144 // 256 KiB
     property var items: [] // [{ id, text, preview, pinned, time }]
     property int _nextId: 1
     property string _ignoreNextText: ""
+    property string _pendingCopyText: ""
+    property bool _hasPendingCopy: false
+    property int _watchRestartDelayMs: 500
 
     function _formatTime() {
         const d = new Date();
@@ -26,8 +30,11 @@ Singleton {
     function _recordText(raw) {
         if (!raw || raw.trim() === "")
             return;
+        if (raw.length > root.maxEntryBytes)
+            return;
         if (raw === root._ignoreNextText) {
             root._ignoreNextText = "";
+            ignoreClearTimer.stop();
             return;
         }
 
@@ -64,18 +71,26 @@ Singleton {
                 unpinned.push(filtered[i]);
         }
 
-        const combined = pinned.concat(unpinned).slice(0, root.maxItems);
-        root.items = combined;
+        root.items = pinned.concat(unpinned).slice(0, root.maxItems);
+    }
+
+    function _startCopy(text) {
+        root._ignoreNextText = text;
+        ignoreClearTimer.restart();
+        copyProc.textToWrite = text;
+        copyProc.stdinEnabled = true;
+        copyProc.running = true;
     }
 
     function copyText(text) {
         if (!text)
             return;
-        root._ignoreNextText = text;
-        if (copyProc.running)
-            copyProc.running = false;
-        copyProc.command = ["wl-copy", "--", text];
-        copyProc.running = true;
+        if (copyProc.running) {
+            root._pendingCopyText = text;
+            root._hasPendingCopy = true;
+            return;
+        }
+        root._startCopy(text);
     }
 
     function selectItem(itemId) {
@@ -88,7 +103,6 @@ Singleton {
     }
 
     function togglePin(itemId) {
-        const next = [];
         const pinned = [];
         const unpinned = [];
         for (let i = 0; i < root.items.length; ++i) {
@@ -120,41 +134,67 @@ Singleton {
         root.items = [];
     }
 
-    Process {
-        id: copyProc
+    Timer {
+        id: ignoreClearTimer
+        interval: 1500
+        repeat: false
+        onTriggered: root._ignoreNextText = ""
     }
 
-    // Watch Wayland clipboard changes via wl-paste --watch wrapped safely in python3
+    Process {
+        id: copyProc
+        command: ["wl-copy"]
+        stdinEnabled: true
+        property string textToWrite: ""
+
+        onStarted: {
+            if (textToWrite.length > 0)
+                write(textToWrite);
+            stdinEnabled = false;
+        }
+        onExited: code => {
+            if (code !== 0) {
+                root._ignoreNextText = "";
+                ignoreClearTimer.stop();
+            }
+            if (root._hasPendingCopy) {
+                const next = root._pendingCopyText;
+                root._pendingCopyText = "";
+                root._hasPendingCopy = false;
+                root._startCopy(next);
+            }
+        }
+    }
+
+    Timer {
+        id: watchRestartTimer
+        interval: root._watchRestartDelayMs
+        repeat: false
+        onTriggered: {
+            if (!watchProc.running)
+                watchProc.running = true;
+        }
+    }
+
+    // Watch Wayland clipboard changes via wl-paste -n --watch (capped at maxEntryBytes)
     Process {
         id: watchProc
         running: true
         command: [
+            "wl-paste", "-n", "--type", "text", "--watch",
             "python3", "-u", "-c",
-            "import sys, json, subprocess, signal\n"
-            + "proc = subprocess.Popen(\n"
-            + "    ['wl-paste', '--type', 'text', '--watch', 'python3', '-u', '-c',\n"
-            + "     'import sys, json; d = sys.stdin.read(); print(json.dumps(d), flush=True) if d else None'],\n"
-            + "    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True\n"
-            + ")\n"
-            + "def _stop(*_):\n"
-            + "    proc.terminate()\n"
-            + "    sys.exit(0)\n"
-            + "signal.signal(signal.SIGTERM, _stop)\n"
-            + "signal.signal(signal.SIGINT, _stop)\n"
-            + "try:\n"
-            + "    for line in proc.stdout:\n"
-            + "        line = line.strip()\n"
-            + "        if line:\n"
-            + "            print(line, flush=True)\n"
-            + "except (BrokenPipeError, KeyboardInterrupt, SystemExit):\n"
-            + "    pass\n"
-            + "finally:\n"
-            + "    proc.terminate()\n"
-            + "    try:\n"
-            + "        proc.wait(timeout=1)\n"
-            + "    except subprocess.TimeoutExpired:\n"
-            + "        proc.kill()\n"
+            "import sys, json\n"
+            + "LIMIT = " + root.maxEntryBytes + "\n"
+            + "d = sys.stdin.buffer.read(LIMIT + 1)\n"
+            + "if d and len(d) <= LIMIT:\n"
+            + "    print(json.dumps(d.decode('utf-8', 'replace')), flush=True)\n"
         ]
+
+        onStarted: root._watchRestartDelayMs = 500
+        onExited: {
+            root._watchRestartDelayMs = Math.min(30000, root._watchRestartDelayMs * 2);
+            watchRestartTimer.restart();
+        }
 
         stdout: SplitParser {
             onRead: line => {

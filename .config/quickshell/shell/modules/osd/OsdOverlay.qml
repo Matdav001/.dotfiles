@@ -35,7 +35,7 @@ PanelWindow {
     Component.onCompleted: Qt.callLater(() => { root._entered = true; })
 
     implicitWidth: root.isTopRight ? (osdCard.width + root._edgeMargin + 16) : (osdCard.width + 32)
-    implicitHeight: root._edgeMargin + osdCard.height + root._animPad
+    implicitHeight: root._edgeMargin + osdCard.height + root._animPad + 16
     color: "transparent"
 
     mask: Region {
@@ -49,10 +49,10 @@ PanelWindow {
         height: 54
         visible: opacity > 0.01
 
-        readonly property real _openY: root.isBottom ? root._animPad : root._edgeMargin
+        readonly property real _openY: root.isBottom ? (root._animPad + 8) : (root._edgeMargin + 8)
         readonly property real _closedY: root.isBottom
-            ? (root._animPad + Math.min(18, root._edgeMargin))
-            : Math.max(0, root._edgeMargin - 16)
+            ? (root._animPad + 8 + Math.min(18, root._edgeMargin))
+            : Math.max(8, root._edgeMargin - 8)
 
         y: root.isOpen ? _openY : _closedY
         opacity: root.isOpen ? 1.0 : 0.0
@@ -64,14 +64,17 @@ PanelWindow {
         outlineWidth: 1
 
         Behavior on y {
+            enabled: Theme.motion.enabled
             SpatialSpring { speed: "default" }
         }
 
         Behavior on scale {
+            enabled: Theme.motion.enabled
             SpatialSpring { speed: "default" }
         }
 
         Behavior on opacity {
+            enabled: Theme.motion.enabled
             EffectsSpring { speed: "fast" }
         }
 
@@ -98,12 +101,25 @@ PanelWindow {
             }
 
             ExpressiveSlider {
+                id: osdSlider
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
                 trackHeight: 14
                 value: ShellState.osdMuted ? 0.0 : ShellState.osdValue
                 activeTrackColor: ShellState.osdMuted ? Theme.color.error : Theme.color.primary
                 thumbColor: ShellState.osdMuted ? Theme.color.error : Theme.color.primary
+                onPressedChanged: {
+                    if (pressed || hovered)
+                        ShellState.pauseOsdTimer();
+                    else
+                        ShellState.restartOsdTimer();
+                }
+                onHoveredChanged: {
+                    if (pressed || hovered)
+                        ShellState.pauseOsdTimer();
+                    else
+                        ShellState.restartOsdTimer();
+                }
                 onMoved: newValue => {
                     if (ShellState.osdType === "volume")
                         AudioService.setVolume(newValue, true);
@@ -113,8 +129,10 @@ PanelWindow {
             }
 
             Text {
-                Layout.preferredWidth: 42
+                Layout.preferredWidth: 52
+                Layout.minimumWidth: 52
                 Layout.alignment: Qt.AlignVCenter
+                elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
                 text: ShellState.osdLabel

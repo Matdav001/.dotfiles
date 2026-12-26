@@ -11,18 +11,18 @@ ExpressiveSurface {
     readonly property bool hasSubmap: HyprlandService.currentSubmap !== ""
     readonly property string windowIcon: HyprlandService.iconForClass(HyprlandService.activeClass)
     readonly property bool menuOpen: ShellState.activeBarMenu === "windows"
-        && (!ShellState.activeMenuScreen || !QsWindow.window || ShellState.activeMenuScreen === QsWindow.window.screen)
+        && QsWindow.window !== null && ShellState.activeMenuScreen === QsWindow.window.screen
 
     function _syncAnchor() {
         if (root.menuOpen)
             ShellState.activeWindowPillCenterX = root.mapToItem(null, root.width / 2, 0).x;
     }
 
-    onXChanged: _syncAnchor()
     onWidthChanged: _syncAnchor()
 
     interactive: true
     active: root.menuOpen
+    clip: true
 
     implicitHeight: Theme.spacing.pillHeight
     implicitWidth: Math.min(360, contentRow.implicitWidth + Theme.spacing.md * 2)
@@ -43,6 +43,7 @@ ExpressiveSurface {
     }
 
     Behavior on implicitWidth {
+        enabled: root.layoutReady && Theme.motion.enabled
         SpatialSpring { speed: "default" }
     }
 
@@ -60,7 +61,9 @@ ExpressiveSurface {
             icon: root.hasSubmap ? "keyboard_command_key" : root.windowIcon
             iconSize: 17
             fill: 1.0
-            color: root.hasSubmap ? Theme.color.onTertiaryContainer : Theme.color.primary
+            color: root.menuOpen
+                ? Theme.color.onPrimaryContainer
+                : (root.hasSubmap ? Theme.color.onTertiaryContainer : Theme.color.primary)
         }
 
         // Submap badge if active
@@ -91,7 +94,9 @@ ExpressiveSurface {
             elide: Text.ElideRight
             maximumLineCount: 1
             verticalAlignment: Text.AlignVCenter
-            color: root.hasSubmap ? Theme.color.onTertiaryContainer : Theme.color.onSurface
+            color: root.menuOpen
+                ? Theme.color.onPrimaryContainer
+                : (root.hasSubmap ? Theme.color.onTertiaryContainer : Theme.color.onSurface)
             font.family: Theme.typography.labelLarge.family
             font.pixelSize: Theme.typography.labelLarge.size
             font.weight: Theme.typography.labelLarge.weight

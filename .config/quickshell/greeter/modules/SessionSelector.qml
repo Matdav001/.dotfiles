@@ -21,7 +21,7 @@ Item {
         anchors.left: parent.left
 
         width: Math.max(triggerPill.implicitWidth, Math.min(380, menuColumn.implicitWidth + Theme.spacing.sm * 2))
-        height: menuColumn.implicitHeight + Theme.spacing.sm * 2
+        height: Math.min(360, menuColumn.implicitHeight + Theme.spacing.sm * 2)
         opacity: root.expanded ? 1.0 : 0.0
         scale: root.expanded ? 1.0 : 0.94
         transformOrigin: Item.BottomLeft
@@ -34,14 +34,17 @@ Item {
         outlineWidth: 1
 
         Behavior on anchors.bottomMargin {
+            enabled: Theme.motion.enabled
             SpatialSpring { speed: "fast" }
         }
 
         Behavior on scale {
+            enabled: Theme.motion.enabled
             SpatialSpring { speed: "fast" }
         }
 
         Behavior on opacity {
+            enabled: Theme.motion.enabled
             EffectsSpring { speed: "fast" }
         }
 
@@ -50,13 +53,21 @@ Item {
             anchors.fill: parent
         }
 
-        ColumnLayout {
-            id: menuColumn
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: Theme.spacing.sm
-            spacing: 4
+        Flickable {
+            anchors.fill: parent
+            contentWidth: width
+            contentHeight: menuColumn.implicitHeight + Theme.spacing.sm * 2
+            interactive: contentHeight > height
+            clip: true
+            boundsBehavior: Flickable.DragOverBounds
+
+            ColumnLayout {
+                id: menuColumn
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: Theme.spacing.sm
+                spacing: 4
 
             Text {
                 Layout.fillWidth: true
@@ -177,6 +188,7 @@ Item {
         onClicked: root.expanded = !root.expanded
 
         Behavior on implicitWidth {
+            enabled: triggerPill.layoutReady && Theme.motion.enabled
             SpatialSpring { speed: "fast" }
         }
 
@@ -196,7 +208,6 @@ Item {
             }
 
             Text {
-                id: triggerLabel
                 Layout.alignment: Qt.AlignVCenter
                 verticalAlignment: Text.AlignVCenter
                 text: SessionModel.selectedName
@@ -237,6 +248,7 @@ Item {
                     SpatialSpring { speed: "fast" }
                 }
             }
+        }
         }
     }
 }
