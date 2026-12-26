@@ -24,6 +24,9 @@ export PATH="$HOME/.config/composer/vendor/bin:$PATH"
 # Source zsh alias
 [ -f "${ZDOTDIR}/zshalias" ] && source "${ZDOTDIR}/zshalias"
 
+# Source local/private zsh aliases
+[ -f "${ZDOTDIR}/zshalias.local" ] && source "${ZDOTDIR}/zshalias.local"
+
 # Source zsh env vars
 [ -f "${ZDOTDIR}/zsh.env" ] && source "${ZDOTDIR}/zsh.env"
 
